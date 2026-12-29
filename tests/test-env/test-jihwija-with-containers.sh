@@ -193,7 +193,7 @@ verify_grafana_ldap() {
 
 grafana_login() {
     local user=$1 expected=$2 host=grafana.172.31.42.10.sslip.io status
-    status=$(controller curl --silent --show-error --insecure --max-time 20 \
+    status=$(controller curl --silent --show-error --max-time 20 \
         --resolve "$host:443:$CONTROLLER_IP" --output /dev/null --write-out '%{http_code}' \
         --header 'Content-Type: application/json' \
         --data "{\"user\":\"$user\",\"password\":\"jihwija-test-$user\"}" "https://$host/login")

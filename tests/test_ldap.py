@@ -126,6 +126,30 @@ def test_deploy_activates_enabled_services_once_and_preserves_grants(config, mon
     assert live["harbor"] == {"alice": ALICE}
 
 
+def test_grafana_only_deploy_installs_trust_before_ldap(config, monkeypatch):
+    deploy = runpy.run_path(str(PLUMBING / "deploy-services.py"))["deploy"].__wrapped__
+    scope = deploy.__globals__
+    monkeypatch.setitem(scope, "directory", directory)
+    monkeypatch.setitem(scope, "ldap_access", ldap_access)
+    monkeypatch.setitem(scope, "enabled_services", lambda: ["grafana"])
+    monkeypatch.setitem(scope, "render", lambda service: "")
+    monkeypatch.setitem(scope, "configured_values", lambda required: {"GRAFANA_HOSTNAME": "grafana.example.test"})
+    for name in ("command", "prepare_cert_manager", "wait_for_workloads"):
+        monkeypatch.setitem(scope, name, Mock())
+    monkeypatch.setattr(scope["ldap_charts"], "restore_secrets", Mock())
+    steps = Mock()
+    monkeypatch.setattr(scope["subprocess"], "run", steps.trust)
+    monkeypatch.setitem(scope, "wait_for_k3s_api", steps.ready)
+    monkeypatch.setattr(ldap_access, "activate_on_deploy", steps.activate)
+
+    deploy(SimpleNamespace(service="grafana", timeout="60s", redeploy=False,
+                           rancher_admin=None, rancher_admin_password_file=None))
+
+    assert [call[0] for call in steps.mock_calls] == ["trust", "ready", "activate"]
+    assert steps.trust.call_args.args[0] == [str(PLUMBING / "trust-k3s-certs.py"), "--skip-node-distribution"]
+    assert steps.activate.call_args.args[0] == ["grafana"]
+
+
 def test_automatic_activation_requires_credentials_before_any_changes(config, monkeypatch):
     monkeypatch.setenv("HARBOR_ADMIN_PASSWORD", "test-only")
     monkeypatch.delenv("RANCHER_TOKEN", raising=False)

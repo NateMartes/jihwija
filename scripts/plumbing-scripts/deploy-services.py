@@ -394,7 +394,8 @@ def deploy(args):
         ingress = "harbor-ingress" if name == "harbor" else name
         command(["wait", f"--for=jsonpath={{.spec.tls[0].secretName}}={name}-tls",
                  "-n", "jihwija-system", f"ingress/{ingress}", f"--timeout={args.timeout}"], check=True)
-    if args.service is None or (auto_ldap and args.service != "grafana"):
+    # LDAP activation checks each service over HTTPS, including Grafana's health endpoint.
+    if args.service is None or auto_ldap:
         trust = [str(Path(__file__).resolve().parent / "trust-k3s-certs.py")]
         if args.service:
             trust.append("--skip-node-distribution")
