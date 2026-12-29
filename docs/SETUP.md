@@ -71,29 +71,23 @@ Initialize your cluster settings from the sample inventory:
 sudo jihwija init ansible/inventory.example.yml
 ```
 
-The interactive initializer will prompt for:
-- Default SSH operator account.
-- K3s version (e.g. `v1.36.1+k3s1`).
-- LAN, Pod, and Service CIDRs.
-- Upstream DNS servers (default: `1.1.1.1,8.8.8.8`).
-- Designating the K3s server, default gateway node, and Harbor service node.
+Interactive setup asks about optional [LDAP service logins](LDAP.md) and the default SSH operator account. Use `--no-ldap` and `--ansible-user` to supply those choices on the command line.
+
+For cluster settings, command-line options take precedence over the inventory, followed by existing group variables and built-in defaults. Set node roles and interface overrides in the inventory or pass options such as `--k3s-server`, `--service-node`, and `--node-flannel`. Run `jihwija init --help` for the full list.
+
+After network validation, the initializer prints the resolved configuration in one summary before the SSH checks. It omits passwords and certificate contents.
 
 The command validates networking, tests SSH and sudo connectivity, and writes `ansible/inventory.yml` and `ansible/group_vars/all.yml`.
 
 ### 3. Configure Service Hostnames and Initial Secrets
 
-Set your desired DNS hostnames (or wildcard/sslip.io domains) and initial passwords:
+Initialization fills missing hostnames using the controller's inventory IP, for example `harbor.10.42.0.1.sslip.io`. To review or override them, run `set variable all` and press Enter to keep each default. To change a single value, use `jihwija set variable HARBOR_HOSTNAME harbor.example.org`.
+
+Use `set secret all` to enter the initial passwords. Press Enter to keep an existing secret or skip a key you will obtain after the service starts.
 
 ```bash
-sudo jihwija set hostname rancher rancher.10.42.0.31.sslip.io
-sudo jihwija set hostname harbor harbor.10.42.0.31.sslip.io
-sudo jihwija set hostname portainer portainer.10.42.0.31.sslip.io
-sudo jihwija set hostname argo argo.10.42.0.31.sslip.io
-sudo jihwija set hostname grafana grafana.10.42.0.31.sslip.io
-
-sudo jihwija set secret RANCHER_BOOTSTRAP_PASSWORD
-sudo jihwija set secret HARBOR_ADMIN_PASSWORD
-sudo jihwija set secret GRAFANA_ADMIN_PASSWORD
+sudo jihwija set variable all
+sudo jihwija set secret all
 ```
 
 ### 4. Install and Provision K3s
@@ -119,7 +113,9 @@ Deploy the default service bundle, including Loki, Grafana, Mimir, Alloy, and th
 sudo jihwija deploy
 ```
 
-`jihwija deploy` renders the manifests via Kustomize, waits for database rollouts (such as Harbor PostgreSQL), rolls out all workloads, taints discovered GPU nodes, and distributes cluster certificates.
+`jihwija deploy` renders the manifests via Kustomize, waits for database rollouts (such as Harbor PostgreSQL), rolls out all workloads, and distributes cluster certificates.
+
+If you selected LDAP for all services during initialization, deployment then activates LDAP for the enabled services that support it. Follow the [LDAP setup guide](LDAP.md) for administrator credentials and unattended deployment.
 
 To force a rolling restart of existing workloads:
 ```bash
@@ -140,6 +136,11 @@ This installs ingress TLS certificates and private CAs into:
 3. K3s containerd registry trust on every Ready node.
 
 ### 7. Post-Installation Service Access & API Keys
+
+With LDAP enabled, deployment can initialize Portainer and create the Rancher
+and Portainer API credentials automatically. See [LDAP service access](LDAP.md)
+for the required passwords and directory administrator. The manual steps below
+apply when you need to create or replace a key.
 
 If your local computer cannot reach the cluster network directly, follow [docs/TUNNELING.md](TUNNELING.md) to access the web UIs via SOCKS5 proxy.
 
@@ -304,7 +305,7 @@ cd ..
 
 This installs K3s server on `k3s_host: true`, installs K3s agents on all other nodes, distributes `/etc/rancher/k3s/k3s.yaml`, and starts systemd services.
 
-Next, bootstrap NVIDIA device discovery and taint GPU nodes so workloads are not scheduled on GPU hardware unless they explicitly request it:
+Next, bootstrap NVIDIA device discovery:
 ```bash
 sudo ./scripts/plumbing-scripts/deploy-services.py --service nvidia --timeout 10m
 ```

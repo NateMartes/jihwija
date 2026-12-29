@@ -1,10 +1,33 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
 
-from .jihwija_common import JihwijaError, SERVICES_DIR, atomic_write
+from .jihwija_common import JihwijaError, PROJECT_ROOT, SERVICES_DIR, atomic_write
+
+
+HOSTNAMES = {
+    "rancher": "RANCHER_HOSTNAME",
+    "harbor": "HARBOR_HOSTNAME",
+    "portainer": "PORTAINER_HOSTNAME",
+    "argo": "ARGO_HOSTNAME",
+    "grafana": "GRAFANA_HOSTNAME",
+}
+
+
+def default_hostnames(controller_ip: str) -> dict[str, str]:
+    return {key: f"{service}.{controller_ip}.sslip.io" for service, key in HOSTNAMES.items()}
+
+
+def update_argo_profile(hostname: str) -> None:
+    template = PROJECT_ROOT / "etc" / "profile.d" / "jihwija-argo-variables.sh"
+    profile = template.read_text().replace("@ARGO_HOSTNAME@", hostname)
+    profile = re.sub(r'export ARGO_SERVER="[^"]+:443"', f'export ARGO_SERVER="{hostname}:443"', profile, count=1)
+    destination = Path("/etc/profile.d/jihwija-argo-variables.sh")
+    if not destination.exists() or destination.read_text() != profile:
+        atomic_write(destination, profile, 0o644)
 
 
 SERVICE_MANIFESTS = {

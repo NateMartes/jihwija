@@ -552,13 +552,18 @@ def print_resource_summary(
                 ],
             )
 
+    def login(service):
+        if state.get("auth_sources", {}).get(service) == "ldap":
+            return ("Sign in", "LDAP directory credentials")
+        return ("Password", include_password)
+
     if include_password is not None and state.get("harbor_account"):
         _print_credential_group(
             "Harbor",
             [
                 ("URL", _https_url(state.get("harbor_host"))),
                 ("Username", state.get("harbor_user", username)),
-                ("Password", include_password),
+                login("harbor"),
                 ("Project", state.get("harbor_project", "?")),
             ],
         )
@@ -568,7 +573,7 @@ def print_resource_summary(
             [
                 ("URL", _https_url(state.get("rancher_host"))),
                 ("Username", state.get("rancher_user", username)),
-                ("Password", include_password),
+                login("rancher"),
                 ("Project", state.get("rancher_project", "?")),
             ],
         )
@@ -578,7 +583,7 @@ def print_resource_summary(
             [
                 ("URL", _https_url(state.get("portainer_host"))),
                 ("Username", state.get("portainer_user", username)),
-                ("Password", include_password),
+                login("portainer"),
                 ("Environment", state.get("portainer_environment", "?")),
             ],
         )

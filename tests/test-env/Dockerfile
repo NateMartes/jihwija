@@ -68,3 +68,13 @@ RUN apt-get update \
 
 WORKDIR /workspace/tests/test-env
 CMD ["sleep", "infinity"]
+
+FROM ubuntu:24.04 AS ldap
+
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && echo 'slapd slapd/no_configuration boolean true' | debconf-set-selections \
+    && apt-get install --yes --no-install-recommends slapd ldap-utils openssl \
+    && rm -rf /var/lib/apt/lists/*
+COPY ldap-fixture.sh /usr/local/bin/ldap-fixture
+CMD ["bash", "/usr/local/bin/ldap-fixture"]

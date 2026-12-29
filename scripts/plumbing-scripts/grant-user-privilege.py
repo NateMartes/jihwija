@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+from lib import directory
 
 from lib.platform_common import get_user, require_root
 from lib.user_privileges import PRIVILEGES, grant_privilege, validate_username
@@ -19,6 +20,11 @@ def main():
     args = parser.parse_args()
 
     require_root()
+    grant(args)
+
+
+@directory.serialized
+def grant(args):
     username = validate_username(args.username)
     get_user(username)
     definition = grant_privilege(username, args.privilege)

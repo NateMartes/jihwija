@@ -1,3 +1,33 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: harbor-selfsigned
+  namespace: jihwija-system
+  labels:
+    app.kubernetes.io/part-of: jihwija
+    jihwija.io/service: harbor
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: harbor-tls
+  namespace: jihwija-system
+  labels:
+    app.kubernetes.io/part-of: jihwija
+    jihwija.io/service: harbor
+spec:
+  secretName: harbor-tls
+  subject:
+    organizations: [Jihwija Harbor]
+  dnsNames:
+    - ${HARBOR_HOSTNAME}
+  issuerRef:
+    group: cert-manager.io
+    kind: Issuer
+    name: harbor-selfsigned
+---
 apiVersion: v1
 kind: Secret
 metadata:
@@ -32,7 +62,9 @@ spec:
       type: ingress
       tls:
         enabled: true
-        certSource: auto
+        certSource: secret
+        secret:
+          secretName: harbor-tls
       ingress:
         hosts:
           # Rendered by scripts/plumbing-scripts/deploy-services.py from jihwija.env.

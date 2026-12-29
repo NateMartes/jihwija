@@ -15,6 +15,7 @@ def main():
         description="Remove a user's private Harbor <user>-namespace project and local account."
     )
     parser.add_argument("-u", "--username", default=current_username())
+    parser.add_argument("--ldap", action="store_true", help="Remove the project and retain the directory identity.")
     parser.add_argument("-H", "--hostname", default=DEFAULT_HARBOR_HOST)
     parser.add_argument(
         "--admin-username", default=os.environ.get("HARBOR_ADMIN_USERNAME", "admin"),
@@ -32,13 +33,14 @@ def main():
     require_root()
     args.hostname = require_hostname(args.hostname, "HARBOR_HOSTNAME")
 
-    get_user(args.username)
+    if not args.ldap:
+        get_user(args.username)
     admin_password = args.admin_password or secure_prompt(
         f"Harbor administrator password for {args.admin_username}: "
     )
     base = normalize_url(args.hostname)
     headers = harbor_headers(args.admin_username, admin_password)
-    verify = False
+    verify = args.ldap
     username = args.username
     project_name = f"{username}-namespace"
 
@@ -58,6 +60,8 @@ def main():
         else:
             print(f"Harbor namespace project {project_name} was not found.")
 
+    if args.ldap:
+        return
     users = request_json(
         "GET", f"{base}/api/v2.0/users?{urlencode({'username': username})}",
         headers=headers, verify=verify,

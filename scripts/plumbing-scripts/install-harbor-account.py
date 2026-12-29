@@ -20,6 +20,7 @@ def main():
         description="Create a local Harbor user and a private <user>-namespace project."
     )
     parser.add_argument("-u", "--username", default=current_username())
+    parser.add_argument("--ldap", action="store_true", help="Assign an existing LDAP identity to the project.")
     parser.add_argument("-H", "--hostname", default=DEFAULT_HARBOR_HOST)
     parser.add_argument(
         "-p", "--password", default=None,
@@ -54,17 +55,18 @@ def main():
 
     # Match K3s namespace provisioning: only provision resources for a local user.
     get_user(args.username)
-    password = args.password or os.environ.get("USER_PASSWORD")
-    if not password:
-        password = secure_prompt(f"New Harbor password for {args.username}: ")
-    validate_password(password)
+    if not args.ldap:
+        password = args.password or os.environ.get("USER_PASSWORD")
+        if not password:
+            password = secure_prompt(f"New Harbor password for {args.username}: ")
+        validate_password(password)
     admin_password = args.admin_password or secure_prompt(
         f"Harbor administrator password for {args.admin_username}: "
     )
 
     base = normalize_url(args.hostname)
     headers = harbor_headers(args.admin_username, admin_password)
-    verify = False
+    verify = args.ldap
     username = args.username
     project_name = f"{username}-namespace"
 
@@ -73,7 +75,10 @@ def main():
         headers=headers, verify=verify,
     )
     user = next((item for item in users if item.get("username") == username), None)
-    if not user:
+    if args.ldap:
+        if user and user.get("sys" + "admin_flag"):
+            raise SystemExit("Refusing to provision a Harbor administrator.")
+    elif not user:
         user = request_json(
             "POST", f"{base}/api/v2.0/users", headers=headers,
             json_body={

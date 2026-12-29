@@ -124,6 +124,11 @@ To provision a user with guided prompts:
 sudo jihwija add user alice
 ```
 
+With [LDAP enabled](LDAP.md), the user must already exist in the directory.
+Jihwija grants LDAP sign-in only to the selected login services. Grant Grafana
+Viewer separately. The generated password is for the Linux account, and
+`set user password` skips directory-backed accounts.
+
 The interactive wizard will prompt for:
 1. **Component Selection:** Press Enter for `all`, or enter a comma-separated list (e.g. `k3s-namespace,argo-workflow-runner,harbor`).
 2. **Filesystem Quota:** e.g., `10GB` (or `500MB`).

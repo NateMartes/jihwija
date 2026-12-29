@@ -6,6 +6,8 @@ import shutil
 from pathlib import Path
 import subprocess
 import time
+from lib import directory, ldap_access
+from lib.user_privileges import revoke_privilege
 
 from lib.user_common import (
     DEFAULT_HARBOR_HOST, DEFAULT_PORTAINER_HOST, DEFAULT_RANCHER_HOST,
@@ -64,6 +66,11 @@ def main():
 
     require_root()
     username = validate_username(args.username)
+    remove_user(args, username)
+
+
+@directory.serialized
+def remove_user(args, username):
     state = load_state(username)
 
     service_for_flag = {
@@ -134,7 +141,8 @@ def main():
             "a portainer_host value in the user's state file",
         )
         https_services.append(("Portainer", portainer_host))
-    print_unverified_https_notice(https_services)
+    if not state.get("ldap_identity"):
+        print_unverified_https_notice(https_services)
     cluster_id = state.get("cluster_id") or os.environ.get("RANCHER_CLUSTER_ID")
     agent_port = state.get("agent_port", "?")
 
@@ -202,6 +210,16 @@ def main():
         print("Cancelled.")
         return
 
+    ldap_services = set(state.get("auth_sources", {}))
+    if state.get("ldap_identity"):
+        for service in sorted(services_to_remove & ldap_services):
+            ldap_access.revoke(service, username)
+        if not created_services - services_to_remove:
+            ldap_access.grafana_revoke(username)
+        if not created_services - services_to_remove:
+            state["provisioned"] = False
+        save_state(username, state)
+
     removed_services = set()
     failures = []
     flag_for_service = {service: flag for flag, service in service_for_flag.items()}
@@ -212,6 +230,7 @@ def main():
             return
         removed_services.add(service)
         state[flag_for_service[service]] = False
+        state.get("auth_sources", {}).pop(service, None)
         state["services"] = sorted(created_services - removed_services)
         state.pop("excluded", None)
         state["linux_user"] = user_exists(username)
@@ -223,6 +242,8 @@ def main():
     if should_remove("portainer_account"):
         print("\n[1/7] Removing Portainer account/environment")
         pa = ["-u", username, "-H", portainer_host]
+        if "portainer" in ldap_services:
+            pa.append("--ldap")
         record_removal(
             "portainer",
             run_plumbing("uninstall-portainer-account.py", pa, check=False, extra_env={
@@ -239,6 +260,8 @@ def main():
     if should_remove("rancher_account"):
         print("\n[2/7] Removing Rancher project/account")
         ra = ["-u", username, "-H", rancher_host]
+        if "rancher" in ldap_services:
+            ra.append("--ldap")
         if cluster_id:
             ra += ["--cluster-id", cluster_id]
         record_removal(
@@ -260,7 +283,7 @@ def main():
             "harbor",
             run_plumbing(
                 "uninstall-harbor-account.py",
-                ["-u", username, "-H", harbor_host],
+                ["-u", username, "-H", harbor_host] + (["--ldap"] if "harbor" in ldap_services else []),
                 check=False,
                 extra_env=(
                     {"HARBOR_ADMIN_PASSWORD": DEFAULT_HARBOR_ADMIN_PASSWORD}
@@ -361,20 +384,16 @@ def main():
         print(f"State retained for remaining services at {state_path(username)}.")
         return
 
-    print("\nRemoving elevated user privileges...")
-    privilege_result = run_plumbing(
-        "revoke-user-privilege.py",
-        [username, "argo-template-admin"],
-        check=False,
-        raw_logs=args.raw_logs,
-        label="Removing elevated user privileges",
-    )
-    if privilege_result.returncode != 0:
+    print("\nRemoving elevated user privileges...", flush=True)
+    # The standalone revoke command would wait for the lock held by remove_user.
+    try:
+        revoke_privilege(username, "argo-template-admin")
+    except (OSError, subprocess.CalledProcessError) as exc:
         state["services"] = []
         state["linux_user"] = user_exists(username)
         save_state(username, state)
-        print("\nPrivilege cleanup failed; state was retained for a safe retry.")
-        raise SystemExit(1)
+        print(f"\nPrivilege cleanup failed; state was retained for a safe retry: {exc}")
+        raise SystemExit(1) from exc
 
     if user_exists(username) and linux_user_created:
         print("\nRemoving Linux account...")

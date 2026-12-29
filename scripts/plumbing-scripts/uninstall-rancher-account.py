@@ -13,6 +13,7 @@ def main():
     # --username identifies the target account only; never switch to that user's UID.
     p = argparse.ArgumentParser(description="Remove a user's Rancher project and local Rancher account.")
     p.add_argument("-u", "--username", default=current_username())
+    p.add_argument("--ldap", action="store_true", help="Remove the project and managed binding only.")
     p.add_argument("-H", "--hostname", default=DEFAULT_RANCHER_HOST)
     p.add_argument("--cluster-id", default=os.environ.get("RANCHER_CLUSTER_ID"))
     p.add_argument("--token", default=os.environ.get("RANCHER_TOKEN"))
@@ -23,7 +24,7 @@ def main():
     token = args.token or secure_prompt("Rancher admin API token: ")
     base = normalize_url(args.hostname)
     headers = rancher_headers(token)
-    verify = False
+    verify = args.ldap
     cluster_id = args.cluster_id or "local"
     username = args.username
     project_name = f"{username}-project"
@@ -46,6 +47,13 @@ def main():
     else:
         print(f"Rancher project {project_name} was not found.")
 
+    if args.ldap:
+        path = f"{base}/apis/management.cattle.io/v3/globalrolebindings"
+        bindings = request_json("GET", path, headers=headers, verify=True)
+        for binding in bindings.get("items", []):
+            if binding["metadata"]["name"] == f"grb-{username}-user":
+                request_json("DELETE", f"{path}/grb-{username}-user", headers=headers, verify=True)
+        return
     users = request_json("GET", f"{base}/apis/management.cattle.io/v3/users",
                          headers=headers, verify=verify)
     user = next((x for x in users.get("items", []) if x.get("username") == username), None)

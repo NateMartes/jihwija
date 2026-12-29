@@ -15,6 +15,7 @@ def main():
         description="Create a Portainer user, register that user's Agent environment, and grant access."
     )
     p.add_argument("-u", "--username", default=current_username())
+    p.add_argument("--ldap", action="store_true", help="Provision a passwordless external account.")
     p.add_argument("-H", "--hostname", default=DEFAULT_PORTAINER_HOST)
     p.add_argument("-p", "--password", default=None,
                    help="New Portainer user password. Omit to be prompted.")
@@ -30,11 +31,13 @@ def main():
     args.hostname = require_hostname(args.hostname, "PORTAINER_HOSTNAME")
 
     api_key = args.api_key or secure_prompt("Portainer admin API key: ")
-    password = args.password or os.environ.get("USER_PASSWORD") or secure_prompt(f"New Portainer password for {args.username}: ")
-    validate_password(password)
+    password = ""
+    if not args.ldap:
+        password = args.password or os.environ.get("USER_PASSWORD") or secure_prompt(f"New Portainer password for {args.username}: ")
+        validate_password(password)
     base = normalize_url(args.hostname)
     headers = portainer_headers(api_key)
-    verify = False
+    verify = args.ldap
     username = args.username
     env_name = f"{username}-docker"
     agent_addr = args.agent_address or default_agent_address(args.agent_port)
@@ -44,6 +47,8 @@ def main():
 
     users = request_json("GET", f"{base}/api/users", headers=headers, verify=verify)
     user = next((u for u in users if u.get("Username", "").lower() == username.lower()), None)
+    if args.ldap and user:
+        raise SystemExit("Existing Portainer account conflicts with the LDAP identity.")
     if not user:
         user = request_json(
             "POST", f"{base}/api/users",

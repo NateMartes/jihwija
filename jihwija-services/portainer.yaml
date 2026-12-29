@@ -1,3 +1,33 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: portainer-selfsigned
+  namespace: jihwija-system
+  labels:
+    app.kubernetes.io/part-of: jihwija
+    jihwija.io/service: portainer
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: portainer-tls
+  namespace: jihwija-system
+  labels:
+    app.kubernetes.io/part-of: jihwija
+    jihwija.io/service: portainer
+spec:
+  secretName: portainer-tls
+  subject:
+    organizations: [Jihwija Portainer]
+  dnsNames:
+    - ${PORTAINER_HOSTNAME}
+  issuerRef:
+    group: cert-manager.io
+    kind: Issuer
+    name: portainer-selfsigned
+---
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
@@ -36,7 +66,8 @@ spec:
       ingressClassName: traefik
       tls:
           # Rendered by scripts/plumbing-scripts/deploy-services.py from jihwija.env.
-        - hosts:
+        - secretName: portainer-tls
+          hosts:
            - ${PORTAINER_HOSTNAME}
       hosts:
           # Rendered by scripts/plumbing-scripts/deploy-services.py from jihwija.env.

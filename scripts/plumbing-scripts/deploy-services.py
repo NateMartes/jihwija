@@ -14,16 +14,11 @@ from pathlib import Path
 
 import yaml
 
+from lib import directory, ldap_access, ldap_charts
 from lib.config_env import JIHWIJA_ENV, load_jihwija_env_or_exit
-from lib.service_management import CHART_NAMES, enabled_services
+from lib.service_management import CHART_NAMES, HOSTNAMES, enabled_services
 
-HOSTNAME_VARIABLES = (
-    "RANCHER_HOSTNAME",
-    "HARBOR_HOSTNAME",
-    "PORTAINER_HOSTNAME",
-    "ARGO_HOSTNAME",
-    "GRAFANA_HOSTNAME",
-)
+HOSTNAME_VARIABLES = tuple(HOSTNAMES.values())
 SERVICE_LABEL = "jihwija.io/service"
 WORKLOAD_SELECTORS = {
     "cert-manager": ("cert-manager", "app.kubernetes.io/instance=cert-manager"),
@@ -32,9 +27,9 @@ WORKLOAD_SELECTORS = {
     "harbor": ("jihwija-system", "app.kubernetes.io/instance=harbor"),
     "portainer": ("jihwija-system", "app.kubernetes.io/instance=portainer"),
     "argo": ("jihwija-system", "app.kubernetes.io/instance=argo-workflows"),
-    "loki": ("jihwija-system", "jihwija.io/service=loki"),
+    "loki": ("jihwija-system", "app.kubernetes.io/instance=loki"),
     "mimir": ("jihwija-system", "app.kubernetes.io/instance=mimir"),
-    "grafana": ("jihwija-system", "jihwija.io/service=grafana"),
+    "grafana": ("jihwija-system", "app.kubernetes.io/instance=grafana"),
     "alloy": ("jihwija-system", "jihwija.io/service=alloy"),
 }
 WORKLOAD_MIN_COUNTS = {"alloy": 7, "mimir": 9}
@@ -165,6 +160,9 @@ def render(service: str | None) -> str:
     if "${" in rendered:
         die("The rendered manifests contain an unresolved environment placeholder.")
     documents = [document for document in yaml.safe_load_all(rendered) if document]
+    if directory.read("access"):
+        ldap_charts.overlay(documents)
+        rendered = yaml.safe_dump_all(documents, sort_keys=False)
     if any(
         document.get("kind") == "HelmChart"
         and document.get("metadata", {}).get("name") == "grafana"
@@ -215,14 +213,102 @@ def wait_for_harbor_database_before_upgrade() -> None:
         command(["rollout", "status", database, "-n", "jihwija-system", "--timeout=30m"], check=True)
 
 
+def wait_for_resources(resources: list[str], timeout: str, namespace: str | None = None) -> None:
+    # kubectl wait --for=create can exit immediately when several names are
+    # missing. Poll for all objects before watching their readiness conditions.
+    scope = ["-n", namespace] if namespace else []
+    deadline = time.monotonic() + parse_duration(timeout)
+    while True:
+        result = command(
+            ["get", *resources, *scope, "--ignore-not-found", "-o", "name"],
+            check=True, capture_output=True, text=True,
+        )
+        found = {line.partition("/")[2] for line in result.stdout.splitlines()}
+        missing = [resource for resource in resources if resource.partition("/")[2] not in found]
+        if not missing:
+            return
+        if time.monotonic() >= deadline:
+            die(f"Timed out waiting for cert-manager resources: {', '.join(missing)}")
+        time.sleep(2)
+
+
+def prepare_cert_manager(service: str | None, active_services: list[str], timeout: str) -> None:
+    # K3s reconciles HelmCharts asynchronously. kubectl must discover the CRDs
+    # and reach the admission webhook before applying the dependent resources.
+    dependent_services = {"grafana", "argo", "rancher", "portainer", "harbor"}
+    if service is not None and service not in dependent_services:
+        return
+    if "cert-manager" not in active_services:
+        return
+    if service is None and not dependent_services.intersection(active_services):
+        return
+    print("Waiting for cert-manager CRDs and webhook before deploying dependent services...", flush=True)
+    chart = Path(__file__).resolve().parents[2] / "jihwija-services" / "cert-manager.yaml"
+    command(["apply", "-f", str(chart)], check=True)
+    crds = ["crd/issuers.cert-manager.io", "crd/certificates.cert-manager.io"]
+    wait_for_resources(crds, timeout)
+    command(["wait", "--for=condition=Established", *crds, f"--timeout={timeout}"], check=True)
+    deployments = ["deployment/cert-manager", "deployment/cert-manager-cainjector",
+                   "deployment/cert-manager-webhook"]
+    wait_for_resources(deployments, timeout, namespace="cert-manager")
+    command(["wait", "--for=condition=Available", "-n", "cert-manager",
+             *deployments, f"--timeout={timeout}"], check=True)
+    # Available pods can precede webhook CA injection. Exercise admission
+    # without persisting a certificate, including on partially deployed clusters.
+    probe = """apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  generateName: jihwija-readiness-
+  namespace: cert-manager
+spec:
+  secretName: jihwija-readiness
+  dnsNames: [readiness.invalid]
+  issuerRef:
+    name: jihwija-readiness
+"""
+    deadline = time.monotonic() + parse_duration(timeout)
+    while True:
+        result = command(["create", "--dry-run=server", "-f", "-"], input=probe,
+                         capture_output=True, text=True)
+        if result.returncode == 0:
+            return
+        if time.monotonic() >= deadline:
+            die(f"cert-manager API is not ready: {result.stderr.strip()}")
+        time.sleep(2)
+
+
+def wait_for_k3s_api(timeout: str) -> None:
+    # Installing the service CAs can restart K3s before LDAP needs pod logs.
+    deadline = time.monotonic() + parse_duration(timeout)
+    while command(["get", "--raw=/readyz", "--request-timeout=5s"], capture_output=True).returncode:
+        if time.monotonic() >= deadline:
+            die("K3s API did not become ready after installing service certificates.")
+        time.sleep(2)
+
+
 def selected_workloads(service: str | None) -> dict[str, tuple[str, str]]:
     selected = [service] if service else enabled_services()
     return {name: WORKLOAD_SELECTORS[name] for name in selected}
 
 
 def find_workloads(namespace: str, selector: str) -> list[str]:
+    query = ["get", "deployments,statefulsets,daemonsets", "-n", namespace]
+    # Alloy's operator and subcharts can put the service label on the pod
+    # template alone. Check both locations so rollout targets are controllers.
+    if selector.startswith(f"{SERVICE_LABEL}="):
+        result = command([*query, "-o", "json"], check=True, capture_output=True, text=True)
+        service = selector.partition("=")[2]
+        resources = []
+        for item in json.loads(result.stdout)["items"]:
+            metadata = item["metadata"]
+            template = item["spec"]["template"]["metadata"]
+            if any(labels.get(SERVICE_LABEL) == service for labels in (
+                metadata.get("labels", {}), template.get("labels", {}),
+            )):
+                resources.append(f"{item['kind'].lower()}/{metadata['name']}")
+        return resources
     result = command(
-        ["get", "deployments,statefulsets,daemonsets", "-n", namespace, "-l", selector, "-o", "name"],
+        [*query, "-l", selector, "-o", "name"],
         check=True, capture_output=True, text=True,
     )
     return [line for line in result.stdout.splitlines() if line]
@@ -242,16 +328,25 @@ def wait_for_workloads(service: str | None, timeout: str) -> None:
     for name, (namespace, selector) in selected_workloads(service).items():
         resources: list[str] = []
         minimum = WORKLOAD_MIN_COUNTS.get(name, 1)
+        next_update = 0.0
         while time.monotonic() < deadline:
             resources = find_workloads(namespace, selector)
             if len(resources) >= minimum:
                 break
+            if time.monotonic() >= next_update:
+                print(
+                    f"Waiting for {name} workloads in {namespace} "
+                    f"({len(resources)} of at least {minimum} found, selector {selector})...",
+                    flush=True,
+                )
+                next_update = time.monotonic() + 30
             time.sleep(5)
         if len(resources) < minimum:
             die(
                 f"Only {len(resources)} of {minimum} expected {name} workloads "
                 "appeared before timeout."
             )
+        print(f"Checking {name} rollouts in {namespace}...", flush=True)
         for resource in resources:
             command(["rollout", "status", resource, "-n", namespace, f"--timeout={timeout}"], check=True)
 
@@ -260,43 +355,65 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Deploy Jihwija-managed cluster services.")
     parser.add_argument("--redeploy", action="store_true")
     parser.add_argument("--timeout", default="30m")
+    parser.add_argument("--ldap-bind-dn", help="Read-only account for Harbor and Rancher if init used anonymous search")
+    parser.add_argument("--ldap-bind-password-file", type=Path, help="Password file for the read-only bind account")
+    parser.add_argument("--rancher-admin", help="Directory user to receive Rancher administrator rights on first activation")
+    parser.add_argument("--rancher-admin-password-file", type=Path, help="Transient Rancher directory administrator password")
     parser.add_argument("--service", choices=sorted(CHART_NAMES), help=argparse.SUPPRESS)
     args = parser.parse_args()
     parse_duration(args.timeout)
+    deploy(args)
+
+
+@directory.serialized
+def deploy(args):
     active_services = enabled_services()
     if args.service and args.service not in active_services:
         print(f"Skipping disabled service: {args.service}")
         return
+    selected = {args.service} if args.service else set(active_services)
+    ldap_services = [name for name in directory.SERVICES if name in selected]
+    auto_ldap = ldap_services and directory.read("config").get("auto_apply")
     if args.service == "harbor" or (args.service is None and "harbor" in active_services):
         wait_for_harbor_database_before_upgrade()
-    command(["apply", "-f", "-"], check=True, input=render(args.service), text=True)
+    manifests = render(args.service)
+    prepare_cert_manager(args.service, active_services, args.timeout)
+    command(["apply", "-f", "-"], check=True, input=manifests, text=True)
+    ldap_charts.restore_secrets([args.service] if args.service else active_services)
     if args.redeploy:
         restart_workloads(args.service)
+    if args.service == "nvidia":
+        print("Setting up the NVIDIA device plugin. This may take a few minutes.", flush=True)
     wait_for_workloads(args.service, args.timeout)
-    if args.service == "nvidia" or (args.service is None and "nvidia" in active_services):
-        subprocess.run(
-            [
-                str(Path(__file__).resolve().parent / "k3s-taint-gpu-nodes.py"),
-                "--wait-timeout",
-                "30",
-            ],
-            check=True,
+    for name in ("harbor", "portainer", "grafana"):
+        if name not in selected:
+            continue
+        print(f"Waiting for the {name.title()} ingress certificate...", flush=True)
+        command(["wait", "--for=condition=Ready", "-n", "jihwija-system",
+                 f"certificate/{name}-tls", f"--timeout={args.timeout}"], check=True)
+        ingress = "harbor-ingress" if name == "harbor" else name
+        command(["wait", f"--for=jsonpath={{.spec.tls[0].secretName}}={name}-tls",
+                 "-n", "jihwija-system", f"ingress/{ingress}", f"--timeout={args.timeout}"], check=True)
+    if args.service is None or (auto_ldap and args.service != "grafana"):
+        trust = [str(Path(__file__).resolve().parent / "trust-k3s-certs.py")]
+        if args.service:
+            trust.append("--skip-node-distribution")
+            if args.service == "rancher":
+                trust.extend(["--registry-host", os.environ["RANCHER_HOSTNAME"]])
+        subprocess.run(trust, check=True)
+        if auto_ldap:
+            print("Waiting for the K3s API after installing service certificates...", flush=True)
+            wait_for_k3s_api(args.timeout)
+    if auto_ldap:
+        ldap_access.activate_on_deploy(
+            ldap_services, args.rancher_admin, args.rancher_admin_password_file,
+            getattr(args, "ldap_bind_dn", None), getattr(args, "ldap_bind_password_file", None),
         )
-    if args.service is None:
-        subprocess.run([str(Path(__file__).resolve().parent / "trust-k3s-certs.py")], check=True)
     if args.service == "nvidia":
         return
-    variables = {
-        "rancher": "RANCHER_HOSTNAME",
-        "harbor": "HARBOR_HOSTNAME",
-        "portainer": "PORTAINER_HOSTNAME",
-        "argo": "ARGO_HOSTNAME",
-        "grafana": "GRAFANA_HOSTNAME",
-    }
-    selected = {args.service} if args.service else set(active_services)
-    required = {variable for service, variable in variables.items() if service in selected}
+    required = {variable for service, variable in HOSTNAMES.items() if service in selected}
     values = configured_values(required)
-    for service, variable in variables.items():
+    for service, variable in HOSTNAMES.items():
         if service in selected:
             print(f"{service.title()}: https://{values[variable]}")
 

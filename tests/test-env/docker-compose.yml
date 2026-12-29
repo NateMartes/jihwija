@@ -45,6 +45,21 @@ x-node: &node
   stop_grace_period: 2m
 
 services:
+  ldap:
+    build:
+      context: .
+      target: ldap
+    networks:
+      cluster:
+        ipv4_address: 172.31.42.13
+    volumes:
+      - ldap-trust:/trust
+    healthcheck:
+      test: ["CMD-SHELL", "LDAPTLS_CACERT=/trust/ca.pem ldapwhoami -x -H ldaps://172.31.42.13 -D uid=reader,dc=example,dc=test -y /trust/reader.password"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+
   ssh-key:
     build:
       context: .
@@ -86,6 +101,11 @@ services:
 
   controller:
     <<: *node
+    volumes:
+      - test-ssh:/test-ssh:ro
+      - /lib/modules:/lib/modules:ro
+      - ../..:/workspace:ro
+      - ldap-trust:/test-ldap:ro
     hostname: test-controller
     ports:
       - "127.0.0.1:16443:6443"
@@ -111,7 +131,7 @@ services:
 
 networks:
   cluster:
-    name: jihwija-test-lan
+    name: ${COMPOSE_PROJECT_NAME:-jihwija-test}-lan
     driver: bridge
     ipam:
       config:
@@ -119,5 +139,6 @@ networks:
           gateway: 172.31.42.1
 
 volumes:
+  ldap-trust:
   test-ssh:
-    name: jihwija-test-ssh
+    name: ${COMPOSE_PROJECT_NAME:-jihwija-test}-ssh

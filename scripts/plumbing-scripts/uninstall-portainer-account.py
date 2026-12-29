@@ -12,6 +12,7 @@ def main():
     # --username identifies the target account only; never switch to that user's UID.
     p = argparse.ArgumentParser(description="Remove a user's Portainer account and its managed environment.")
     p.add_argument("-u", "--username", default=current_username())
+    p.add_argument("--ldap", action="store_true", help="Remove the managed external account and environment.")
     p.add_argument("-H", "--hostname", default=DEFAULT_PORTAINER_HOST)
     p.add_argument("--api-key", default=os.environ.get("PORTAINER_API_KEY"))
     p.add_argument("--keep-environment", action="store_true",
@@ -23,7 +24,7 @@ def main():
     api_key = args.api_key or secure_prompt("Portainer admin API key: ")
     base = normalize_url(args.hostname)
     headers = portainer_headers(api_key)
-    verify = False
+    verify = args.ldap
     username = args.username
     env_name = f"{username}-docker"
 
@@ -40,6 +41,8 @@ def main():
     users = request_json("GET", f"{base}/api/users", headers=headers, verify=verify)
     user = next((u for u in users if u.get("Username", "").lower() == username.lower()), None)
     if user:
+        if args.ldap and user.get("Role") != 2:
+            raise SystemExit("Refusing to delete a Portainer administrator.")
         request_json("DELETE", f"{base}/api/users/{user['Id']}",
                      headers=headers, verify=verify)
         print(f"Deleted Portainer user {username}.")

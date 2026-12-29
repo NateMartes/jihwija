@@ -6,6 +6,7 @@ import os
 import pwd
 from pathlib import Path
 
+from lib import directory, ldap_access
 from lib.user_common import (
     DEFAULT_ARGO_HOST, DEFAULT_HARBOR_HOST, DEFAULT_PORTAINER_HOST,
     DEFAULT_RANCHER_HOST,
@@ -105,7 +106,7 @@ def main():
     p.add_argument("--rancher-host", default=DEFAULT_RANCHER_HOST)
     p.add_argument("--harbor-host", default=DEFAULT_HARBOR_HOST)
     p.add_argument("--portainer-host", default=DEFAULT_PORTAINER_HOST)
-    p.add_argument("--cluster-id", default="local")
+    p.add_argument("--cluster-id", default=os.getenv("RANCHER_CLUSTER_ID") or "local")
     p.add_argument("--agent-port", type=int, default=None)
     p.add_argument("--agent-address", default=None,
                    help="Address Portainer can use to reach this user's agent; defaults to this host FQDN:port.")
@@ -140,6 +141,11 @@ def main():
         p.error("--no-quota cannot be combined with K3s quota options")
 
     require_root()
+    create_user(args, selected_services)
+
+
+@directory.serialized
+def create_user(args, selected_services):
     if "rancher" in selected_services:
         args.rancher_host = require_hostname(
             args.rancher_host, "RANCHER_HOSTNAME", "--rancher-host"
@@ -159,11 +165,15 @@ def main():
         https_services.append(("Rancher", args.rancher_host))
     if "portainer" in selected_services or "portainer-agent" in selected_services:
         https_services.append(("Portainer", args.portainer_host))
-    print_unverified_https_notice(https_services)
     username = validate_username(args.username)
     linux_user_preexists = user_exists(username)
     if state_path(username).exists():
         die(f"A state file already exists for {username}; remove/reconcile it first.")
+    ldap = ldap_access.preflight(username, selected_services, {
+        "harbor": args.harbor_host, "rancher": args.rancher_host, "portainer": args.portainer_host,
+    })
+    if not ldap:
+        print_unverified_https_notice(https_services)
 
     quota = None
     if not args.no_quota:
@@ -201,6 +211,7 @@ def main():
         agent_addr = args.agent_address or agent_address(agent_port)
 
     state = {
+        **ldap,
         "username": username,
         "services": sorted(selected_services),
         "quota": quota,
@@ -238,6 +249,20 @@ def main():
         "portainer_account": False,
         "linux_user_created": not linux_user_preexists,
     }
+
+    def install_account(service, arguments, credentials):
+        if ldap:
+            arguments.append("--ldap")
+        else:
+            credentials["USER_PASSWORD"] = password
+        with ldap_access.provisioning(service, state):
+            run_plumbing(
+                f"install-{service}-account.py", arguments,
+                extra_env=credentials, raw_logs=args.raw_logs,
+                label=f"Provisioning {service} access",
+            )
+            state[f"{service}_account"] = True
+            save_state(username, state)
 
     try:
         if linux_user_preexists:
@@ -327,22 +352,9 @@ def main():
             harbor_args = ["-u", username, "-H", args.harbor_host]
             if args.no_quota:
                 harbor_args.append("--no-quota")
-            run_plumbing(
-                "install-harbor-account.py",
-                harbor_args,
-                extra_env={
-                    "USER_PASSWORD": password,
-                    **(
-                        {"HARBOR_ADMIN_PASSWORD": DEFAULT_HARBOR_ADMIN_PASSWORD}
-                        if DEFAULT_HARBOR_ADMIN_PASSWORD
-                        else {}
-                    ),
-                },
-                raw_logs=args.raw_logs,
-                label="Creating Harbor account and project",
-            )
-            state["harbor_account"] = True
-            save_state(username, state)
+            install_account("harbor", harbor_args, {
+                "HARBOR_ADMIN_PASSWORD": DEFAULT_HARBOR_ADMIN_PASSWORD or "",
+            })
         else:
             print("\n[5/7] Skipping Harbor account/project (not selected by --only)")
 
@@ -351,18 +363,7 @@ def main():
             rancher_args = ["-u", username, "-H", args.rancher_host]
             if args.cluster_id:
                 rancher_args += ["--cluster-id", args.cluster_id]
-            run_plumbing(
-                "install-rancher-account.py",
-                rancher_args,
-                extra_env={
-                    "USER_PASSWORD": password,
-                    "RANCHER_TOKEN": DEFAULT_RANCHER_API_KEY
-                },
-                raw_logs=args.raw_logs,
-                label="Creating Rancher account and project",
-            )
-            state["rancher_account"] = True
-            save_state(username, state)
+            install_account("rancher", rancher_args, {"RANCHER_TOKEN": DEFAULT_RANCHER_API_KEY or ""})
         else:
             print("\n[6/7] Skipping Rancher account/project (not selected by --only)")
 
@@ -374,22 +375,17 @@ def main():
                 "--agent-address", agent_addr,
                 "--agent-port", str(agent_port),
             ]
-            run_plumbing(
-                "install-portainer-account.py",
-                portainer_args,
-                extra_env={
-                    "USER_PASSWORD": password,
-                    "PORTAINER_API_KEY": DEFAULT_PORTAINER_API_KEY
-                },
-                raw_logs=args.raw_logs,
-                label="Creating Portainer account and environment",
-            )
-            state["portainer_account"] = True
-            save_state(username, state)
+            install_account("portainer", portainer_args, {"PORTAINER_API_KEY": DEFAULT_PORTAINER_API_KEY or ""})
         else:
             print("\n[7/7] Skipping Portainer account/environment (not selected by --only)")
 
-    except Exception:
+        if ldap:
+            state["provisioned"] = True
+            save_state(username, state)
+    except (Exception, SystemExit, KeyboardInterrupt):
+        if ldap:
+            for service in ldap["auth_sources"]:
+                ldap_access.revoke(service, username)
         print("\nProvisioning stopped before completion.")
         print(f"Partial state has been saved to {state_path(username)}.")
         print("Run remove-user.py for this username to clean up the resources that were created.")

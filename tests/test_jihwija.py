@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import argparse
 import contextlib
 import base64
 import importlib
 import importlib.util
 import io
+import json
 import os
 import runpy
 import subprocess
@@ -119,6 +121,56 @@ class EnvironmentTests(unittest.TestCase):
             write_env(values, path)
             self.assertEqual(parse_env(path), values)
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_init_defaults_and_bulk_settings_preserve_custom_values_and_secrets(self):
+        sys.modules["lib"] = lib_package
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            env = root / "jihwija.env"
+            write_env({"HARBOR_HOSTNAME": "registry.example.org", "RANCHER_TOKEN": "old-token"}, env)
+            profile = mock.Mock()
+            common = {
+                "parse_env": lambda: parse_env(env),
+                "write_env": lambda values: write_env(values, env),
+                "require_root": mock.Mock(),
+                "update_argo_profile": profile,
+            }
+            init = runpy.run_path(str(PLUMBING / "init-cluster.py"))["main"]
+            init.__globals__.update(
+                **common, INVENTORY_PATH=root / "inventory.yml", GROUP_VARS_PATH=root / "all.yml",
+                preflight_host=mock.Mock(),
+            )
+            variable = runpy.run_path(str(PLUMBING / "set-variable.py"))["main"]
+            variable.__globals__.update(**common, kubectl=mock.Mock(return_value=mock.Mock(stdout="")))
+            secret = runpy.run_path(str(PLUMBING / "set-secret.py"))["main"]
+            secret.__globals__.update(**common)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), mock.patch.object(
+                init.__globals__["directory"].user_common, "STATE_ROOT", root / "state"
+            ), mock.patch("sys.argv", ["init", str(ROOT / "tests/test-env/inventory.yml"),
+                                      "--no-ldap", "--ansible-user", "ansible"]):
+                init()
+                self.assertEqual(parse_env(env)["ARGO_HOSTNAME"], "argo.172.31.42.10.sslip.io")
+            with (
+                contextlib.redirect_stdout(output),
+                mock.patch("builtins.input", return_value=""),
+                mock.patch("sys.argv", ["set-variable", "all"]),
+            ):
+                variable()
+            with (
+                contextlib.redirect_stdout(output),
+                mock.patch("sys.argv", ["set-secret", "all"]),
+                mock.patch("sys.stdin.isatty", return_value=True),
+                mock.patch("getpass.getpass", side_effect=["", "new-password", "", "", "", ""]),
+            ):
+                secret()
+            values = parse_env(env)
+            self.assertEqual(values["HARBOR_HOSTNAME"], "registry.example.org")
+            self.assertEqual(values["RANCHER_TOKEN"], "old-token")
+            self.assertEqual(values["HARBOR_ADMIN_PASSWORD"], "new-password")
+            self.assertNotIn("old-token", output.getvalue())
+            self.assertNotIn("new-password", output.getvalue())
+            profile.assert_called_with("argo.172.31.42.10.sslip.io")
 
 
 class ServiceManagementTests(unittest.TestCase):
@@ -299,9 +351,9 @@ class UserRemovalTests(unittest.TestCase):
 
         def run_plumbing(name, *_args, **_kwargs):
             plumbing_calls.append(name)
-            return subprocess.CompletedProcess(
-                [], 1 if name == "revoke-user-privilege.py" else 0
-            )
+            return subprocess.CompletedProcess([], 0)
+
+        revoke = mock.Mock(side_effect=subprocess.CalledProcessError(1, "kubectl"))
 
         namespace.update(
             require_root=lambda: None,
@@ -311,6 +363,7 @@ class UserRemovalTests(unittest.TestCase):
             require_hostname=lambda value, *_args: value,
             print_unverified_https_notice=lambda _services: None,
             run_plumbing=run_plumbing,
+            revoke_privilege=revoke,
             save_state=lambda _username, value: saved.append(dict(value)),
             state_path=lambda username: Path("/state") / f"{username}.json",
             remove_state=lambda username: removed_state.append(username),
@@ -331,10 +384,8 @@ class UserRemovalTests(unittest.TestCase):
             sys.argv = original_argv
 
         self.assertEqual(raised.exception.code, 1)
-        self.assertEqual(
-            plumbing_calls,
-            ["uninstall-harbor-account.py", "revoke-user-privilege.py"],
-        )
+        self.assertEqual(plumbing_calls, ["uninstall-harbor-account.py"])
+        revoke.assert_called_once_with("alice", "argo-template-admin")
         self.assertEqual(saved[-1]["services"], [])
         self.assertEqual(removed_state, [])
 
@@ -671,6 +722,8 @@ class RepositoryTests(unittest.TestCase):
             if item and item["kind"] == "HelmChart"
         )
         loki = yaml.safe_load(loki_chart["spec"]["valuesContent"])
+        self.assertNotIn("app.kubernetes.io/part-of", loki["singleBinary"]["podLabels"])
+        self.assertEqual(loki["singleBinary"]["podLabels"]["jihwija.io/service"], "loki")
         self.assertEqual(loki["singleBinary"]["persistence"]["size"], "11Gi")
         self.assertEqual(loki["loki"]["limits_config"]["retention_period"], "168h")
         self.assertEqual(
@@ -754,6 +807,100 @@ class RepositoryTests(unittest.TestCase):
         )
         self.assertEqual(mimir_policy["spec"]["ingress"][1]["ports"][0]["port"], 8080)
 
+    def test_observability_rollouts_find_controllers_with_pod_only_service_labels(self):
+        sys.modules["lib"] = lib_package
+        module = runpy.run_path(str(PLUMBING / "deploy-services.py"))
+        find = module["find_workloads"]
+        workloads = []
+        for service, kind in (("loki", "StatefulSet"), ("grafana", "Deployment"), ("alloy", "DaemonSet")):
+            workloads.append({
+                "kind": kind,
+                "metadata": {"name": service, "labels": {"app.kubernetes.io/instance": service}},
+                "spec": {"template": {"metadata": {"labels": {"jihwija.io/service": service}}}},
+            })
+
+        def command(args, **kwargs):
+            if args[-1] == "json":
+                output = json.dumps({"items": workloads})
+            else:
+                selector = args[args.index("-l") + 1]
+                output = "\n".join(
+                    f"{item['kind'].lower()}/{item['metadata']['name']}"
+                    for item in workloads
+                    if selector == f"app.kubernetes.io/instance={item['metadata']['name']}"
+                )
+            return subprocess.CompletedProcess(args, 0, stdout=output)
+
+        with mock.patch.dict(find.__globals__, {"command": command}):
+            for item in workloads:
+                name = item["metadata"]["name"]
+                self.assertEqual(find(*module["WORKLOAD_SELECTORS"][name]), [f"{item['kind'].lower()}/{name}"])
+
+    def test_deploy_waits_for_cert_manager_before_applying_grafana(self):
+        sys.modules["lib"] = lib_package
+        module = runpy.run_path(str(PLUMBING / "deploy-services.py"))
+        deploy = module["deploy"].__wrapped__
+        calls = []
+
+        def command(args, **kwargs):
+            calls.append(args)
+            if args[0] == "get":
+                names = [item for item in args if item.startswith(("crd/", "deployment/"))]
+                if calls.count(args) == 1:
+                    names = []
+                elif calls.count(args) == 2:
+                    names = names[:1]
+                output = "\n".join(
+                    name.replace("crd/", "customresourcedefinition.apiextensions.k8s.io/")
+                    .replace("deployment/", "deployment.apps/") for name in names
+                )
+                return subprocess.CompletedProcess(args, 0, stdout=output)
+            if args[0] == "create" and calls.count(args) == 1:
+                return subprocess.CompletedProcess(args, 1, stderr="webhook not ready")
+            return subprocess.CompletedProcess(args, 0)
+
+        with mock.patch.dict(deploy.__globals__, {
+            "command": command,
+            "enabled_services": lambda: ["cert-manager", "grafana"],
+            "render": lambda service: "kind: Certificate",
+            "wait_for_workloads": mock.Mock(),
+            "configured_values": lambda required: {"GRAFANA_HOSTNAME": "grafana.example.test"},
+        }), mock.patch.object(module["ldap_charts"], "restore_secrets"), mock.patch("time.sleep"):
+            deploy(argparse.Namespace(service="grafana", timeout="60s", redeploy=False))
+        self.assertTrue(calls[0][-1].endswith("cert-manager.yaml"))
+        self.assertEqual([call[0] for call in calls[1:5]], ["get", "get", "get", "wait"])
+        self.assertIn("--ignore-not-found", calls[1])
+        self.assertIn("--for=condition=Established", calls[4])
+        self.assertEqual([call[0] for call in calls[5:9]], ["get", "get", "get", "wait"])
+        self.assertIn("--for=condition=Available", calls[8])
+        self.assertEqual([call[0] for call in calls[-5:]], ["create", "create", "apply", "wait", "wait"])
+        self.assertEqual(calls[-3], ["apply", "-f", "-"])
+        self.assertIn("certificate/grafana-tls", calls[-2])
+        self.assertIn("ingress/grafana", calls[-1])
+
+    def test_certificate_issuer_references_use_cert_manager_schema(self):
+        services = ROOT / "jihwija-services"
+        grafana = list(yaml.safe_load_all((services / "grafana.yaml").read_text()))
+        harbor = list(yaml.safe_load_all((services / "harbor.yaml").read_text()))
+        portainer = list(yaml.safe_load_all((services / "portainer.yaml").read_text()))
+        argo = yaml.safe_load((services / "argo-workflows.yaml").read_text())
+        extra = yaml.safe_load(argo["spec"]["valuesContent"])["extraObjects"]
+        subjects = set()
+        for resources in (grafana, harbor, portainer, extra):
+            certificate = next(item for item in resources if item["kind"] == "Certificate")
+            subject = tuple(certificate["spec"]["subject"]["organizations"])
+            self.assertTrue(subject)
+            self.assertNotIn(subject, subjects)
+            subjects.add(subject)
+            reference = certificate["spec"]["issuerRef"]
+            self.assertEqual(reference["group"], "cert-manager.io")
+            self.assertNotIn("apiGroup", reference)
+        chart = next(item for item in portainer if item["kind"] == "HelmChart")
+        tls = yaml.safe_load(chart["spec"]["valuesContent"])["ingress"]["tls"][0]
+        certificate = next(item for item in portainer if item["kind"] == "Certificate")
+        self.assertEqual(tls["secretName"], certificate["spec"]["secretName"])
+        self.assertEqual(tls["hosts"], certificate["spec"]["dnsNames"])
+
     def test_grafana_password_rendering_is_encoded(self):
         sys.modules["lib"] = lib_package
         password = "a secret that must not appear"
@@ -783,13 +930,13 @@ class RepositoryTests(unittest.TestCase):
         manifest = (ROOT / "jihwija-services" / "argo-workflows.yaml").read_text()
         self.assertNotIn("ARGO_INSECURE_SKIP_TLS_VERIFY", manifest)
 
-    def test_k3s_install_reconciles_gpu_support(self):
+    def test_k3s_install_reconciles_gpu_discovery_without_tainting_nodes(self):
         install = (PLUMBING / "install-k3s.py").read_text()
         add_node = (PLUMBING / "add-node.py").read_text()
         deploy = (PLUMBING / "deploy-services.py").read_text()
         self.assertIn('run_plumbing("deploy-services.py", "--service", "nvidia"', install)
         self.assertIn('run_plumbing("deploy-services.py", "--service", "nvidia"', add_node)
-        self.assertIn('"k3s-taint-gpu-nodes.py"', deploy)
+        self.assertNotIn("k3s-taint-gpu-nodes.py", deploy)
 
     def test_k3s_install_does_not_print_bak(self):
         install = (PLUMBING / "install-k3s.py").read_text()

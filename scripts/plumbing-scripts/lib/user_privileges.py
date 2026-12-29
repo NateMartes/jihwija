@@ -7,6 +7,7 @@ from pathlib import Path
 from string import Template
 
 from .platform_common import die, run
+from . import ldap_access
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -16,14 +17,18 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 class PrivilegeDefinition:
     token: str
     description: str
-    manifest_template: Path
-    binding_name_template: str
+    manifest_template: Path | None = None
+    binding_name_template: str = ""
 
     def binding_name(self, username: str) -> str:
         return self.binding_name_template.format(username=username)
 
 
 PRIVILEGES = {
+    "grafana-viewer": PrivilegeDefinition(
+        token="grafana-viewer",
+        description="sign in to Grafana via LDAP as a Viewer",
+    ),
     "argo-template-admin": PrivilegeDefinition(
         token="argo-template-admin",
         description=(
@@ -85,6 +90,9 @@ def render_privilege_manifest(
 
 def grant_privilege(username: str, privilege: str) -> PrivilegeDefinition:
     definition = PRIVILEGES[privilege]
+    if privilege == "grafana-viewer":
+        ldap_access.grafana_grant(validate_username(username))
+        return definition
     namespace, service_account = managed_identity(username)
 
     namespace_result = kubectl(
@@ -121,6 +129,9 @@ def grant_privilege(username: str, privilege: str) -> PrivilegeDefinition:
 def revoke_privilege(username: str, privilege: str) -> PrivilegeDefinition:
     definition = PRIVILEGES[privilege]
     username = validate_username(username)
+    if privilege == "grafana-viewer":
+        ldap_access.grafana_revoke(username)
+        return definition
     kubectl(
         [
             "delete",

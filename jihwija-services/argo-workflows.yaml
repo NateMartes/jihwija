@@ -99,9 +99,11 @@ spec:
             app.kubernetes.io/part-of: jihwija
         spec:
           secretName: argo-workflows-server-tls
+          subject:
+            organizations: [Jihwija Argo Workflows]
           dnsNames:
             - ${ARGO_HOSTNAME}
           issuerRef:
-            apiGroup: cert-manager.io
+            group: cert-manager.io
             kind: Issuer
             name: argo-workflows-selfsigned

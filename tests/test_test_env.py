@@ -64,6 +64,25 @@ def test_inventory_has_one_server_gateway_and_service_node() -> None:
     )
 
 
+def test_ldap_fixture_is_isolated_and_used_by_ci() -> None:
+    compose = _load("docker-compose.yml")
+    services = compose["services"]
+    assert services["ldap"]["build"]["target"] == "ldap"
+    assert "ports" not in services["ldap"]
+    assert "ldap-trust:/test-ldap:ro" in services["controller"]["volumes"]
+    driver = (TEST_ENV / "test-jihwija-with-containers.sh").read_text()
+    helper = TEST_ENV / "ldap-users.sh"
+    subprocess.run(["bash", "-n", str(helper)], check=True)
+    source = helper.read_text()
+    assert "--ldap --ldaps" in source
+    assert "jihwija ldap check" in source
+    assert "jihwija add user" in source
+    assert "configure_test_ldap" in driver
+    assert "provision_test_users" in driver
+    assert "jihwija ldap apply grafana" not in driver
+    assert "verify_grafana_ldap" in driver.split("main()", 1)[1]
+
+
 def test_container_integration_driver_is_executable_and_valid_bash() -> None:
     driver = TEST_ENV / "test-jihwija-with-containers.sh"
     assert os.access(driver, os.X_OK)
@@ -90,7 +109,11 @@ def test_container_playground_driver_is_executable_and_valid_bash() -> None:
     source = driver.read_text()
     assert "jihwija install k3s" in source
     assert 'controller jihwija deploy --timeout "$SERVICE_TIMEOUT"' in source
+    assert '"${LDAP_TEST_OPTIONS[@]}"' in source
     assert "jihwija deploy --service" not in source
+    assert "provision_test_users k3s-namespace,harbor,rancher,docker-rootless,portainer-agent,portainer" in source
+    assert "jihwija grant user bob grafana-viewer" in source
+    assert source.count("jihwija grant user") == 1
     assert "RANCHER_BOOTSTRAP_PASSWORD" in source
     assert "HARBOR_ADMIN_PASSWORD" in source
     assert "GRAFANA_ADMIN_PASSWORD" in source

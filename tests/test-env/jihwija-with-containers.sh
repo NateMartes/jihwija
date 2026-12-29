@@ -6,6 +6,7 @@
 set -Eeuo pipefail
 
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/ldap-users.sh"
 readonly INVENTORY=/workspace/tests/test-env/inventory.yml
 readonly CONTROLLER_IP=172.31.42.10
 readonly SERVICE_TIMEOUT="${JIHWIJA_SERVICE_TIMEOUT:-45m}"
@@ -18,6 +19,7 @@ readonly GRAFANA_HOSTNAME="grafana.${CONTROLLER_IP}.sslip.io"
 readonly RANCHER_BOOTSTRAP_PASSWORD="${JIHWIJA_RANCHER_BOOTSTRAP_PASSWORD:-jihwija-playground-rancher}"
 readonly HARBOR_ADMIN_PASSWORD="${JIHWIJA_HARBOR_ADMIN_PASSWORD:-jihwija-playground-harbor}"
 readonly GRAFANA_ADMIN_PASSWORD="${JIHWIJA_GRAFANA_ADMIN_PASSWORD:-jihwija-playground-grafana}"
+readonly PORTAINER_ADMIN_PASSWORD="${JIHWIJA_PORTAINER_ADMIN_PASSWORD:-jihwija-playground-portainer}"
 
 ROOT_COMMAND=()
 DOCKER_COMMAND=()
@@ -129,11 +131,11 @@ warn_for_small_host() {
 
 configure_services() {
     log "Configuring local service hostnames and initial passwords"
-    controller jihwija set hostname rancher "$RANCHER_HOSTNAME" --no-redeploy
-    controller jihwija set hostname harbor "$HARBOR_HOSTNAME" --no-redeploy
-    controller jihwija set hostname portainer "$PORTAINER_HOSTNAME" --no-redeploy
-    controller jihwija set hostname argo "$ARGO_HOSTNAME" --no-redeploy
-    controller jihwija set hostname grafana "$GRAFANA_HOSTNAME" --no-redeploy
+    controller jihwija set variable RANCHER_HOSTNAME "$RANCHER_HOSTNAME" --no-redeploy
+    controller jihwija set variable HARBOR_HOSTNAME "$HARBOR_HOSTNAME" --no-redeploy
+    controller jihwija set variable PORTAINER_HOSTNAME "$PORTAINER_HOSTNAME" --no-redeploy
+    controller jihwija set variable ARGO_HOSTNAME "$ARGO_HOSTNAME" --no-redeploy
+    controller jihwija set variable GRAFANA_HOSTNAME "$GRAFANA_HOSTNAME" --no-redeploy
 
     printf '%s' "$RANCHER_BOOTSTRAP_PASSWORD" | \
         compose exec --no-TTY controller \
@@ -144,6 +146,9 @@ configure_services() {
     printf '%s' "$GRAFANA_ADMIN_PASSWORD" | \
         compose exec --no-TTY controller \
             jihwija set secret GRAFANA_ADMIN_PASSWORD --stdin
+    printf '%s' "$PORTAINER_ADMIN_PASSWORD" | \
+        compose exec --no-TTY controller \
+            jihwija set secret PORTAINER_ADMIN_PASSWORD --stdin
 }
 
 print_playground_details() {
@@ -158,14 +163,18 @@ The Jihwija playground is running.
              username: admin
              password: ${HARBOR_ADMIN_PASSWORD}
   Portainer: https://${PORTAINER_HOSTNAME}
-             create the initial administrator in the browser
+             username: admin
+             password: ${PORTAINER_ADMIN_PASSWORD}
   Argo:      https://${ARGO_HOSTNAME}
   Grafana:   https://${GRAFANA_HOSTNAME}
              username: admin
              password: ${GRAFANA_ADMIN_PASSWORD}
 
-Rancher and Portainer API keys are intentionally not configured. Create them
-through their web interfaces if you want to exercise user-management commands.
+K3s namespaces: alice-namespace and bob-namespace
+
+LDAP sign-in for Harbor, Rancher, Portainer and Grafana:
+  username: bob
+  password: jihwija-test-bob
 
 Inspect the cluster:
   cd ${SCRIPT_DIR}
@@ -203,6 +212,7 @@ main() {
 
     log "Initializing Jihwija without interactive prompts"
     controller jihwija init "$INVENTORY" \
+        "${LDAP_TEST_OPTIONS[@]}" \
         --ansible-user ansible \
         --k3s-version v1.36.1+k3s1 \
         --lan-cidr 172.31.42.0/24 \
@@ -239,7 +249,11 @@ main() {
     controller k3s kubectl wait --for=condition=Ready nodes --all --timeout=10m
 
     log "Deploying the complete Jihwija service bundle"
-    controller jihwija deploy --timeout "$SERVICE_TIMEOUT"
+    controller jihwija deploy --timeout "$SERVICE_TIMEOUT" \
+        --rancher-admin clusteroperator --rancher-admin-password-file /test-ldap/clusteroperator.password
+    provision_test_users k3s-namespace,harbor,rancher,docker-rootless,portainer-agent,portainer
+    controller jihwija grant user bob grafana-viewer
+    verify_test_logins
 
     log "All services are ready; leaving the playground running"
     print_playground_details

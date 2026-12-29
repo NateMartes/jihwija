@@ -282,6 +282,21 @@ def install_compose_plugin(username: str) -> None:
 
 
 def configure_rootless_docker(username: str) -> None:
+    home = home_path(username)
+    filesystem = run(["findmnt", "-no", "FSTYPE", "-T", str(home)], capture=True)
+    if filesystem.stdout.strip() == "overlay":
+        # The setup tool starts dockerd, so select storage before its first start.
+        # Switching an existing daemon's backend would hide its images and containers.
+        config = home / ".config/docker/daemon.json"
+        if not config.exists() and not (home / ".local/share/docker").exists():
+            info(f"Using VFS for {username}'s rootless Docker on OverlayFS")
+            run_as_target_user(username, [
+                "sh", "-ec",
+                'umask 077; mkdir -p "$HOME/.config/docker"; set -C; '
+                'printf "%s\\n" "$1" > "$HOME/.config/docker/daemon.json"',
+                "sh", '{"storage-driver":"vfs","features":{"containerd-snapshotter":false}}',
+            ])
+
     tool = find_setup_tool(username)
 
     if tool is None:

@@ -36,7 +36,7 @@ official [Argo Server authentication documentation](https://argo-workflows.readt
 Configure the Argo hostname and deploy the complete Jihwija service bundle:
 
 ```bash
-sudo jihwija set hostname argo argo.example.test
+sudo jihwija set variable ARGO_HOSTNAME argo.example.test
 sudo jihwija deploy
 ```
 
@@ -113,7 +113,7 @@ sudo ./scripts/plumbing-scripts/install-k3s-namespace.py --username bob
 ```
 
 The namespace installer also creates the user's `~/.kube/config`. The Jihwija
-installer and `set hostname argo` install the system-wide profiles so `kubectl`
+installer and `set variable ARGO_HOSTNAME` install the system-wide profiles so `kubectl`
 selects that namespace-scoped config and the Argo CLI selects the cluster's
 Argo Server on login. For manual source operation, render the hostname
 placeholder before copying the Argo profile:

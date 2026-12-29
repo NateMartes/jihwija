@@ -5,6 +5,8 @@ import os
 import time
 from urllib.parse import quote
 
+from lib import directory, ldap_services, user_common
+
 from lib.platform_common import (
     DEFAULT_RANCHER_HOST, current_username, normalize_url, rancher_headers,
     request_json, secure_prompt, require_root, require_hostname,
@@ -18,6 +20,7 @@ def main():
         description="Create a local Rancher user, a per-user project, and attach the user's namespace."
     )
     p.add_argument("-u", "--username", default=current_username())
+    p.add_argument("--ldap", action="store_true", help="Bind the project to the managed directory principal.")
     p.add_argument("-H", "--hostname", default=DEFAULT_RANCHER_HOST)
     p.add_argument("-p", "--password", default=None,
                    help="User's new Rancher password. Omit to be prompted securely.")
@@ -30,12 +33,13 @@ def main():
     args.hostname = require_hostname(args.hostname, "RANCHER_HOSTNAME")
 
     token = args.token or secure_prompt("Rancher admin API token: ")
-    password = args.password or os.environ.get("USER_PASSWORD") or secure_prompt(f"New Rancher password for {args.username}: ")
-    validate_password(password)
+    if not args.ldap:
+        password = args.password or os.environ.get("USER_PASSWORD") or secure_prompt(f"New Rancher password for {args.username}: ")
+        validate_password(password)
 
     base = normalize_url(args.hostname)
     headers = rancher_headers(token)
-    verify = False
+    verify = args.ldap
     username = args.username
     cluster_id = args.cluster_id or "local"
     namespace = f"{username}-namespace"
@@ -45,7 +49,13 @@ def main():
     users = request_json("GET", f"{base}/apis/management.cattle.io/v3/users",
                          headers=headers, verify=verify)
     user = next((x for x in users.get("items", []) if x.get("username") == username), None)
-    if not user:
+    if args.ldap:
+        identity = user_common.load_state(username)["ldap_identity"]
+        principal = ldap_services.principal(directory.required_config(), identity)
+        if user and principal not in user.get("principalIds", []):
+            raise SystemExit("Existing Rancher account conflicts with the LDAP identity.")
+        binding_identity = {"userPrincipalName": principal}
+    elif not user:
         body = {
             "apiVersion": "management.cattle.io/v3",
             "kind": "User",
@@ -77,6 +87,9 @@ def main():
     else:
         print(f"Rancher user {username} already exists; password was not changed.")
 
+    if not args.ldap:
+        binding_identity = {"userName": user.get("metadata", {}).get("name") or username}
+
     # Make sure the user has a GlobalRoleName 'user' to ensure frontend redirection works
     global_role_bindings = request_json(
         "GET",
@@ -86,7 +99,7 @@ def main():
     )
 
     has_user_role = any(
-        binding.get("userName") == username
+        all(binding.get(key) == value for key, value in binding_identity.items())
         and binding.get("globalRoleName") == "user"
         for binding in global_role_bindings.get("items", [])
     )
@@ -99,7 +112,7 @@ def main():
                 "name": f"grb-{username}-user",
             },
             "globalRoleName": "user",
-            "userName": username,
+            **binding_identity,
         }
 
         request_json(
@@ -112,8 +125,6 @@ def main():
 
         print(f"Granted Rancher 'user' global role to {username}")
 
-
-    user_id = user.get("metadata", {}).get("name") or username
 
     projects = request_json(
         "GET",
@@ -175,7 +186,8 @@ def main():
         verify=verify,
     )
     exists = any(
-        x.get("userName") == user_id and x.get("projectName") == project_key
+        all(x.get(key) == value for key, value in binding_identity.items())
+        and x.get("projectName") == project_key
         for x in bindings.get("items", [])
     )
     if not exists:
@@ -185,7 +197,7 @@ def main():
             "metadata": {"generateName": "prtb-", "namespace": backing},
             "projectName": project_key,
             "roleTemplateName": "project-member",
-            "userName": user_id,
+            **binding_identity,
         }
         request_json(
             "POST",

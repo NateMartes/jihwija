@@ -74,7 +74,7 @@ and `jihwija revoke user`.
 
 ## User kubeconfig selection
 
-The Jihwija installer installs the kubeconfig profile. `set-hostname.py argo`
+The Jihwija installer installs the kubeconfig profile. `set-variable.py ARGO_HOSTNAME`
 renders and installs the Argo profile with the configured endpoint. Maintainers
 performing a manual source-tree setup can install them after replacing the
 `@ARGO_HOSTNAME@` placeholder:

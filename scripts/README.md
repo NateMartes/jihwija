@@ -9,12 +9,12 @@ does not hide or reimplement maintenance behavior.
 | Script | Purpose |
 | --- | --- |
 | `init-cluster.py` | Normalize an Ansible inventory and configure cluster variables. |
-| `install-k3s.py` | Run the K3s setup playbook, discover and taint GPU nodes, and show nodes. |
+| `install-k3s.py` | Run the K3s setup playbook, enable GPU discovery, and show nodes. |
 | `uninstall-k3s.py` | Confirm and remove K3s from every inventory node. |
 | `add-node.py` | Validate, inventory, and provision a worker node. |
 | `remove-node.py` | Drain, uninstall, delete, and uninventory a worker node. |
-| `set-secret.py` | Safely update one known protected configuration value. |
-| `set-hostname.py` | Configure and optionally redeploy one service hostname. |
+| `set-secret.py` | Update one or all protected service secrets. |
+| `set-variable.py` | Configure one or all service variables and optionally redeploy affected services. |
 | `deploy-services.py` | Render, apply, wait for, and report service deployments. |
 | `trust-k3s-certs.py` | Install and distribute service certificate trust. |
 | `enable-quotas.py` | Enable user quotas on the filesystem containing a path. |

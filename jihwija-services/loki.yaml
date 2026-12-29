@@ -60,7 +60,7 @@ spec:
           cpu: "2"
           memory: 2Gi
       podLabels:
-        app.kubernetes.io/part-of: jihwija
+        # The chart reserves app.kubernetes.io/part-of for the memberlist selector.
         jihwija.io/service: loki
 
     read:

@@ -33,7 +33,7 @@ that service. Disabling it removes the manifest from Kustomize, deletes its
 | `jihwija-services/kustomization.yaml` | Selects services that are enabled by default. |
 | `scripts/plumbing-scripts/lib/service_management.py` | Maps the CLI service name to its manifest and HelmChart name. |
 | `scripts/plumbing-scripts/deploy-services.py` | Renders configuration and waits for the service's workloads. |
-| `scripts/plumbing-scripts/set-hostname.py` | Registers a hostname if the service exposes an ingress. |
+| `scripts/plumbing-scripts/lib/service_management.py` | Registers a hostname if the service exposes an ingress. |
 | `scripts/plumbing-scripts/set-secret.py` | Allowlists secrets that operators may store with the CLI. |
 | `etc/jihwija.env.example` | Documents configuration required by the service. |
 
@@ -186,11 +186,8 @@ Jihwija release.
 If the service exposes an ingress, add a variable such as
 `METRICS_SERVER_HOSTNAME` to:
 
-1. `VARIABLES` in `scripts/plumbing-scripts/set-hostname.py`.
-2. `HOSTNAME_VARIABLES` in `scripts/plumbing-scripts/deploy-services.py`.
-3. The service-to-variable mapping printed at the end of
-   `deploy-services.py`.
-4. `etc/jihwija.env.example` and the test environment when applicable.
+1. `HOSTNAMES` in `scripts/plumbing-scripts/lib/service_management.py`.
+2. `etc/jihwija.env.example` and the test environment when applicable.
 
 Use the variable in the manifest as an exact placeholder:
 
@@ -205,7 +202,7 @@ valuesContent: |-
 Operators can then configure it with:
 
 ```bash
-sudo jihwija set hostname metrics-server metrics.example.com
+sudo jihwija set variable METRICS_SERVER_HOSTNAME metrics.example.com
 ```
 
 Jihwija's certificate-trust operation discovers TLS ingresses from the
@@ -248,9 +245,9 @@ deleted, add narrowly scoped cleanup to `disable-service.py`; do not delete a
 namespace shared with other services.
 
 If the service needs a pre-deployment wait or a post-deployment action, add it
-to `main()` in `deploy-services.py`. Guard the action with both the selected
-service and `active_services`, following the Harbor database wait and NVIDIA
-GPU-taint examples. A normal full deployment must not run the hook for a
+to `deploy()` in `deploy-services.py`. Guard the action with both the selected
+service and `active_services`, following the Harbor database wait example.
+A normal full deployment must not run the hook for a
 disabled service.
 
 ## 8. Add user lifecycle integration only when required

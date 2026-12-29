@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+from lib import directory
 
 from lib.platform_common import require_root
 from lib.user_privileges import PRIVILEGES, revoke_privilege
@@ -19,10 +20,18 @@ def main():
     args = parser.parse_args()
 
     require_root()
+    revoke(args)
+
+
+@directory.serialized
+def revoke(args):
     definition = revoke_privilege(args.username, args.privilege)
 
     print(f"Revoked {definition.token} from {args.username}.")
-    print("Shared roles and the user's normal read-only access were preserved.")
+    if args.privilege == "grafana-viewer":
+        print("New Grafana LDAP sign-ins are blocked. Existing sessions can last until expiry.")
+    else:
+        print("Shared roles and the user's normal read-only access were preserved.")
 
 
 if __name__ == "__main__":

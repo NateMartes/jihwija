@@ -100,7 +100,7 @@ def main() -> None:
             print(f"Previous inventory: {backup}")
         try:
             run_ansible_playbook("setup-k3s.yml")
-            # Reconcile GPU discovery and taints as part of every worker join.
+            # Reconcile GPU discovery as part of every worker join.
             run_plumbing("deploy-services.py", "--service", "nvidia", "--timeout", "10m")
         except subprocess.CalledProcessError as exc:
             raise JihwijaError(

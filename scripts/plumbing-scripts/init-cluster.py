@@ -7,6 +7,9 @@ import ipaddress
 import os
 from pathlib import Path
 
+from lib import directory
+from lib.service_management import default_hostnames, update_argo_profile
+
 from lib.jihwija_common import (
     GROUP_VARS_PATH,
     INVENTORY_PATH,
@@ -14,10 +17,13 @@ from lib.jihwija_common import (
     inventory_all,
     inventory_hosts,
     load_yaml,
+    parse_env,
     prompt,
     preflight_host,
     require_root,
+    validate_hostname,
     validate_networks,
+    write_env,
     write_yaml,
 )
 
@@ -47,14 +53,10 @@ def configuration_defaults(
     return {**DEFAULTS, **existing_settings, **inventory_variables}
 
 
-def csv_prompt(label: str, default: list[str] | None = None) -> list[str]:
-    text = prompt(label, ",".join(default or []))
-    return [item.strip() for item in text.split(",") if item.strip()]
-
-
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Initialize Jihwija from an Ansible YAML inventory.")
     parser.add_argument("inventory", type=Path)
+    directory.add_options(parser)
     parser.add_argument("--ansible-user")
     parser.add_argument("--k3s-version")
     parser.add_argument("--lan-cidr")
@@ -93,14 +95,78 @@ def assignments(values: list[str], option: str) -> dict[str, str]:
     return result
 
 
+def print_configuration(path, all_vars, settings, hosts, ldap, hostnames):
+    print("Resolved cluster configuration")
+    print(f"  Inventory: {path}")
+    print(f"  Default SSH user: {all_vars['ansible_user']}")
+    print(f"  K3s version: {all_vars['k3s_version']}")
+    for key, value in hostnames.items():
+        print(f"  {key}: {value}")
+    for label, role in (
+        ("K3s server", "k3s_host"),
+        ("Service nodes", "is_jihwija_service_node"),
+        ("Desktop nodes", "is_desktop_node"),
+        ("Default gateway", "is_default_gateway"),
+    ):
+        names = [name for name, values in hosts.items() if values.get(role)]
+        print(f"  {label}: {', '.join(names) or 'none'}")
+
+    for label, key in (
+        ("LAN CIDR", "k3s_lan_cidr"),
+        ("Pod CIDR", "k3s_cluster_cidr"),
+        ("Service CIDR", "k3s_service_cidr"),
+        ("Upstream DNS servers", "k3s_dns_servers"),
+        ("K3s resolver path", "k3s_resolv_conf"),
+        ("Snapshotter", "k3s_snapshotter"),
+        ("Default Flannel interface", "k3s_flannel_iface"),
+        ("Apply DHCP changes immediately", "netplan_dhcp_apply"),
+        ("Default DHCP interface", "netplan_dhcp_interface"),
+        ("Default Netplan definition", "netplan_dhcp_definition"),
+        ("Gateway LAN interface", "default_gateway_lan_interface"),
+        ("Gateway WAN interface", "default_gateway_wan_interface"),
+    ):
+        value = settings[key]
+        if isinstance(value, list):
+            value = ", ".join(value)
+        print(f"  {label}: {value if value != '' else 'automatic'}")
+
+    if ldap:
+        protocol = "LDAPS" if ldap["tls"] else "LDAP"
+        print(f"  Directory: {protocol} {ldap['host']}:{ldap['port']} ({ldap['kind']})")
+        print(f"  LDAP activation: {'automatic on deploy' if ldap.get('auto_apply') else 'existing settings'}")
+        print(f"  User base: {ldap['base']}")
+        print(f"  Group base: {ldap['group']}")
+        print(f"  Bind DN: {ldap['bind'] or 'anonymous'}")
+        print(f"  Username attribute: {ldap['attribute']}")
+        print(f"  User filter: {ldap['filter']}")
+        if ldap["tls"]:
+            print(f"  CA trust: {'custom bundle' if ldap['ca'] else 'system'}")
+    else:
+        print("  LDAP: disabled")
+
+    print("  Nodes")
+    for name, variables in hosts.items():
+        user = variables.get("ansible_user", all_vars["ansible_user"])
+        print(f"    {name} ({user}@{variables['ansible_host']})")
+        for key in ("k3s_flannel_iface", "netplan_dhcp_interface", "netplan_dhcp_definition"):
+            if variables.get(key):
+                print(f"      {key}: {variables[key]}")
+
+
 def main() -> None:
     args = parse_args()
     require_root()
+    initialize(args)
+
+
+@directory.serialized
+def initialize(args):
     try:
         inventory = load_yaml(args.inventory)
         hosts = inventory_hosts(inventory)
         if not hosts:
             raise JihwijaError("The inventory contains no hosts.")
+        ldap = directory.configure(args)
 
         all_vars = inventory_all(inventory).setdefault("vars", {})
         existing_settings = load_yaml(GROUP_VARS_PATH) if GROUP_VARS_PATH.exists() else {}
@@ -111,59 +177,28 @@ def main() -> None:
         current_user = all_vars.get("ansible_user") or os.environ.get("SUDO_USER") or getpass.getuser()
 
         ansible_user = args.ansible_user or prompt("Default SSH user", str(current_user))
-        k3s_version = args.k3s_version or prompt(
-            "K3s version", str(all_vars.get("k3s_version", defaults["k3s_version"]))
-        )
-        lan = args.lan_cidr or prompt("LAN CIDR", str(defaults["k3s_lan_cidr"]))
-        pods = args.pod_cidr or prompt("Pod CIDR", str(defaults["k3s_cluster_cidr"]))
-        services = args.service_cidr or prompt(
-            "Service CIDR", str(defaults["k3s_service_cidr"])
-        )
-        dns = args.dns_servers or csv_prompt(
-            "Upstream DNS servers", list(defaults["k3s_dns_servers"])
-        )
-        resolv = args.resolv_conf or prompt(
-            "K3s resolver path", str(defaults["k3s_resolv_conf"])
-        )
-        flannel = (
-            args.flannel_interface
-            if args.flannel_interface is not None
-            else prompt("Default Flannel interface (blank for automatic)", str(defaults["k3s_flannel_iface"]))
-        )
-        snapshotter = (
-            args.snapshotter
-            if args.snapshotter is not None
-            else str(defaults["k3s_snapshotter"])
-        )
-        dhcp_apply = args.dhcp_apply
-        if dhcp_apply is None:
-            answer = prompt("Apply DHCP changes immediately (true/false)", str(defaults["netplan_dhcp_apply"]).lower())
-            dhcp_apply = answer.lower() in {"true", "yes", "y", "1"}
-        dhcp_interface = args.dhcp_interface if args.dhcp_interface is not None else prompt(
-            "Default DHCP interface (blank for automatic)", str(defaults["netplan_dhcp_interface"])
-        )
-        dhcp_definition = args.dhcp_definition if args.dhcp_definition is not None else prompt(
-            "Default Netplan definition (blank for automatic)", str(defaults["netplan_dhcp_definition"])
-        )
+        k3s_version = args.k3s_version or str(defaults["k3s_version"])
+        lan = args.lan_cidr or defaults["k3s_lan_cidr"]
+        pods = args.pod_cidr or defaults["k3s_cluster_cidr"]
+        services = args.service_cidr or defaults["k3s_service_cidr"]
+        dns = args.dns_servers or defaults["k3s_dns_servers"]
+        if isinstance(dns, str):
+            dns = [value.strip() for value in dns.split(",") if value.strip()]
 
-        names = sorted(hosts)
-        current_server = next((n for n, v in hosts.items() if v.get("k3s_host")), None)
-        server = args.k3s_server or prompt("K3s server node", current_server or names[0])
-        current_services = [n for n, v in hosts.items() if v.get("is_jihwija_service_node")]
-        service_nodes = args.service_nodes or csv_prompt(
-            "Jihwija service nodes", current_services or [server]
+        server = args.k3s_server or next(
+            (name for name, values in hosts.items() if values.get("k3s_host")), min(hosts)
         )
-        current_desktops = [n for n, v in hosts.items() if v.get("is_desktop_node")]
+        service_nodes = args.service_nodes or [
+            name for name, values in hosts.items() if values.get("is_jihwija_service_node")
+        ] or [server]
         desktop_nodes = [] if args.no_desktop_nodes else args.desktop_nodes
         if desktop_nodes is None:
-            desktop_nodes = csv_prompt("Desktop nodes (comma-separated, blank for none)", current_desktops)
-        if args.no_gateway:
-            gateway_node = None
-        elif args.gateway_node:
-            gateway_node = args.gateway_node
-        else:
-            current_gateway = next((n for n, v in hosts.items() if v.get("is_default_gateway")), "")
-            gateway_node = prompt("Default gateway node (blank for none)", current_gateway) or None
+            desktop_nodes = [name for name, values in hosts.items() if values.get("is_desktop_node")]
+        gateway_node = args.gateway_node
+        if not args.no_gateway and not gateway_node:
+            gateway_node = next(
+                (name for name, values in hosts.items() if values.get("is_default_gateway")), None
+            )
 
         selected = [server, *service_nodes, *desktop_nodes]
         if gateway_node:
@@ -186,30 +221,19 @@ def main() -> None:
             if name in desktop_nodes:
                 variables["is_desktop_node"] = True
 
-        node_flannel = assignments(args.node_flannel, "--node-flannel")
-        node_dhcp_interfaces = assignments(args.node_dhcp_interface, "--node-dhcp-interface")
-        node_dhcp_definitions = assignments(args.node_dhcp_definition, "--node-dhcp-definition")
-        override_hosts = set(node_flannel) | set(node_dhcp_interfaces) | set(node_dhcp_definitions)
-        unknown_overrides = sorted(override_hosts - set(hosts))
-        if unknown_overrides:
-            raise JihwijaError(f"Node override refers to unknown host(s): {', '.join(unknown_overrides)}")
-        for name, variables in hosts.items():
-            per_node = {
-                "k3s_flannel_iface": node_flannel.get(name) if name in node_flannel else prompt(
-                    f"{name} Flannel interface override (blank to inherit)", str(variables.get("k3s_flannel_iface", ""))
-                ),
-                "netplan_dhcp_interface": node_dhcp_interfaces.get(name) if name in node_dhcp_interfaces else prompt(
-                    f"{name} DHCP interface override (blank to inherit)", str(variables.get("netplan_dhcp_interface", ""))
-                ),
-                "netplan_dhcp_definition": node_dhcp_definitions.get(name) if name in node_dhcp_definitions else prompt(
-                    f"{name} Netplan definition override (blank to inherit)", str(variables.get("netplan_dhcp_definition", ""))
-                ),
-            }
-            for key, value in per_node.items():
+        overrides = {
+            "k3s_flannel_iface": assignments(args.node_flannel, "--node-flannel"),
+            "netplan_dhcp_interface": assignments(args.node_dhcp_interface, "--node-dhcp-interface"),
+            "netplan_dhcp_definition": assignments(args.node_dhcp_definition, "--node-dhcp-definition"),
+        }
+        for key, assignments_by_host in overrides.items():
+            for name, value in assignments_by_host.items():
+                if name not in hosts:
+                    raise JihwijaError(f"Node override refers to unknown host(s): {name}")
                 if value:
-                    variables[key] = value
+                    hosts[name][key] = value
                 else:
-                    variables.pop(key, None)
+                    hosts[name].pop(key, None)
 
         all_vars["ansible_user"] = ansible_user
         all_vars["k3s_version"] = k3s_version
@@ -217,24 +241,42 @@ def main() -> None:
             "k3s_lan_cidr": str(ipaddress.ip_network(lan, strict=False)),
             "k3s_cluster_cidr": str(ipaddress.ip_network(pods, strict=False)),
             "k3s_service_cidr": str(ipaddress.ip_network(services, strict=False)),
-            "k3s_resolv_conf": resolv,
+            "k3s_resolv_conf": args.resolv_conf or str(defaults["k3s_resolv_conf"]),
             "k3s_dns_servers": [str(ipaddress.ip_address(value)) for value in dns],
-            "k3s_flannel_iface": flannel,
-            "k3s_snapshotter": snapshotter,
-            "netplan_dhcp_apply": bool(dhcp_apply),
-            "netplan_dhcp_interface": dhcp_interface,
-            "netplan_dhcp_definition": dhcp_definition,
             "default_gateway_lan_cidr": "{{ k3s_lan_cidr }}",
-            "default_gateway_lan_interface": args.gateway_lan_interface if args.gateway_lan_interface is not None else prompt(
-                "Gateway LAN interface (blank for automatic)", str(defaults["default_gateway_lan_interface"])
-            ),
-            "default_gateway_wan_interface": args.gateway_wan_interface if args.gateway_wan_interface is not None else prompt(
-                "Gateway WAN interface (blank for automatic)", str(defaults["default_gateway_wan_interface"])
-            ),
         }
+        for key, value in {
+            "k3s_flannel_iface": args.flannel_interface,
+            "k3s_snapshotter": args.snapshotter,
+            "netplan_dhcp_interface": args.dhcp_interface,
+            "netplan_dhcp_definition": args.dhcp_definition,
+            "default_gateway_lan_interface": args.gateway_lan_interface,
+            "default_gateway_wan_interface": args.gateway_wan_interface,
+        }.items():
+            settings[key] = value if value is not None else str(defaults[key])
+        dhcp_apply = args.dhcp_apply
+        if dhcp_apply is None:
+            dhcp_apply = str(defaults["netplan_dhcp_apply"]).lower() in {"true", "yes", "y", "1"}
+        settings["netplan_dhcp_apply"] = dhcp_apply
         for key in settings:
             all_vars.pop(key, None)
         validate_networks(settings, hosts)
+        values = parse_env()
+        defaults_by_name = default_hostnames(str(hosts[server]["ansible_host"]))
+        previous_defaults = {}
+        if INVENTORY_PATH.exists():
+            previous_hosts = inventory_hosts(load_yaml(INVENTORY_PATH))
+            for previous in previous_hosts.values():
+                if previous.get("k3s_host") and previous.get("ansible_host"):
+                    previous_defaults = default_hostnames(str(previous["ansible_host"]))
+                    break
+        hostnames = {}
+        for key, default in defaults_by_name.items():
+            value = values.get(key)
+            if not value or value == previous_defaults.get(key):
+                value = default
+            hostnames[key] = validate_hostname(value)
+        print_configuration(args.inventory, all_vars, settings, hosts, ldap, hostnames)
         print("Validating SSH, sudo, operating system, and service-node architecture...")
         for name, variables in hosts.items():
             preflight_host(
@@ -244,6 +286,10 @@ def main() -> None:
             )
         inventory_backup = write_yaml(INVENTORY_PATH, inventory)
         settings_backup = write_yaml(GROUP_VARS_PATH, settings)
+        if any(values.get(key) != value for key, value in hostnames.items()):
+            write_env({**values, **hostnames})
+        update_argo_profile(hostnames["ARGO_HOSTNAME"])
+        directory.save_config(ldap)
         print(f"Initialized {len(hosts)} node(s) in {INVENTORY_PATH}.")
         if inventory_backup:
             print(f"Previous inventory: {inventory_backup}")

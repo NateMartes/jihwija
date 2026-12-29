@@ -42,7 +42,7 @@ separate Ansible playbook.
 Set Grafana's hostname and administrator password before deployment:
 
 ```bash
-sudo jihwija set hostname grafana grafana.10.42.0.31.sslip.io
+sudo jihwija set variable GRAFANA_HOSTNAME grafana.10.42.0.31.sslip.io
 sudo jihwija set secret GRAFANA_ADMIN_PASSWORD
 sudo jihwija deploy
 ```

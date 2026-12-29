@@ -26,6 +26,15 @@ that ephemeral container first with `apt-get update`.
 
 ## Run the complete integration test
 
+Compose also starts a disposable OpenLDAP server at `172.31.42.13:636`.
+It creates a fresh CA and a read-only reader account. The controller mounts the
+CA and reader password at `/test-ldap`. The integration runner checks LDAPS,
+denied writes, and Grafana sign-in before grant, after grant, and after revoke.
+Both scripts provision the OpenLDAP identities `alice` and `bob` with
+`jihwija add user`. Each has a Linux account and private K3s namespace.
+The integration test grants Bob Grafana Viewer access, checks that Alice
+is denied, revokes Bob's access and removes both managed users.
+
 The test driver installs Docker Engine and Docker Compose v2 when necessary on
 Ubuntu or Debian, creates the three nodes, verifies SSH, installs and initializes
 Jihwija, and provisions K3s. It then deploys every managed service, checks its
@@ -64,13 +73,18 @@ and leave everything running for experimentation, run:
 ```
 
 The script configures the local `sslip.io` hostnames and development-only
-Rancher, Harbor, and Grafana passwords, then deploys the entire bundle with one
-`jihwija deploy` command. It prints the service URLs and login details when the
-deployment is ready. Rancher and Portainer API keys are not created because
-those must be generated through the corresponding web interfaces after initial
-setup. Override the development passwords with
+Rancher, Harbor, Portainer and Grafana passwords, then deploys the entire bundle.
+It enables OpenLDAP for all four services and grants Bob access, including the
+Grafana Viewer role. Sign in as `bob` with the directory password `jihwija-test-bob`.
+Alice has a Linux account and K3s namespace only. The local Linux accounts have
+separate generated passwords. The script checks that all four services accept
+Bob and reject Alice before reporting success.
+
+The playground prints the service URLs and login details when ready.
+Jihwija creates the Rancher token and Portainer API key during deployment.
+Override the development passwords with
 `JIHWIJA_RANCHER_BOOTSTRAP_PASSWORD`, `JIHWIJA_HARBOR_ADMIN_PASSWORD`, and
-`JIHWIJA_GRAFANA_ADMIN_PASSWORD`, or
+`JIHWIJA_PORTAINER_ADMIN_PASSWORD` and `JIHWIJA_GRAFANA_ADMIN_PASSWORD`, or
 change the 45-minute readiness limit with `JIHWIJA_SERVICE_TIMEOUT`.
 
 The containers are also left running if setup fails so they can be inspected.

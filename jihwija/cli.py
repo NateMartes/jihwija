@@ -10,6 +10,7 @@ from jihwija import __version__
 
 ROUTES = {
     "init": "init-cluster.py",
+    "ldap": "ldap.py",
     "install": {
         "k3s": "install-k3s.py",
     },
@@ -26,7 +27,8 @@ ROUTES = {
     },
     "set": {
         "secret": "set-secret.py",
-        "hostname": "set-hostname.py",
+        "variable": "set-variable.py",
+        "hostname": "set-variable.py",
         "user": {
             "quota": "change-user-quota.py",
             "password": "change-user-password.py",
@@ -54,14 +56,18 @@ ROUTES = {
 
 COMMAND_DESCRIPTIONS: list[tuple[str, str]] = [
     ("init INVENTORY", "initialize cluster inventory and settings"),
+    ("ldap check", "verify the directory connection and search"),
+    ("ldap status", "inspect service authentication and allowlists"),
+    ("ldap apply SERVICE", "activate or reconcile LDAP for a service"),
+    ("ldap rotate", "rotate the read-only LDAP bind password"),
     ("install k3s", "install or reconcile K3s"),
     ("uninstall k3s", "remove K3s from every inventory node"),
     ("enable quotas PATH", "enable filesystem user quotas"),
     ("disable quotas PATH", "disable filesystem user quotas"),
     ("enable service SERVICE", "enable and deploy a cluster service"),
     ("disable service SERVICE", "disable and remove a cluster service"),
-    ("set secret KEY", "store a protected service secret"),
-    ("set hostname SERVICE", "configure a service hostname"),
+    ("set variable NAME|all", "configure one or all service variables"),
+    ("set secret NAME|all", "store one or all protected service secrets"),
     ("set user quota [USER]", "update a managed user's quotas"),
     ("set user password [USER]", "update a managed user's passwords"),
     ("deploy", "deploy all Jihwija services"),

@@ -297,6 +297,15 @@ def normalize_url(host: str, default_scheme: str = "https") -> str:
 def secure_prompt(prompt: str) -> str:
     return getpass.getpass(prompt)
 
+def service_ca_bundle() -> str | bool:
+    # The virtualenv's certifi bundle does not include the ingress certificates
+    # installed by jihwija trust certs. Respect explicit Requests overrides.
+    if os.getenv("REQUESTS_CA_BUNDLE") or os.getenv("CURL_CA_BUNDLE"):
+        return True
+    system_bundle = Path("/etc/ssl/certs/ca-certificates.crt")
+    return str(system_bundle) if system_bundle.is_file() else True
+
+
 def request_json(
     method: str,
     url: str,
@@ -326,7 +335,7 @@ def request_json(
             json=json_body,
             data=form,
             files=files,
-            verify=verify,
+            verify=service_ca_bundle() if verify else False,
             timeout=timeout,
         )
     if not resp.ok:

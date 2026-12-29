@@ -7,6 +7,7 @@
 set -Eeuo pipefail
 
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/ldap-users.sh"
 readonly INVENTORY=/workspace/tests/test-env/inventory.yml
 readonly TEST_ENV=/workspace/tests/test-env/jihwija.env
 readonly CONTROLLER_IP=172.31.42.10
@@ -174,6 +175,29 @@ deploy_service() {
     log "Deploying $service"
     controller env JIHWIJA_ENV_FILE="$TEST_ENV" \
         jihwija deploy --service "$service" --timeout "$SERVICE_TIMEOUT"
+}
+
+verify_grafana_ldap() {
+    log "Checking Grafana LDAP sign-in before grant, after grant and after revoke"
+    provision_test_users
+    grafana_login bob 401
+    controller jihwija grant user bob grafana-viewer
+    grafana_login bob 200
+    grafana_login alice 401
+    controller jihwija revoke user bob grafana-viewer
+    grafana_login bob 401
+    for user in "${LDAP_TEST_USERS[@]}"; do
+        controller jihwija remove user "$user" --only k3s-namespace --yes --purge-data
+    done
+}
+
+grafana_login() {
+    local user=$1 expected=$2 host=grafana.172.31.42.10.sslip.io status
+    status=$(controller curl --silent --show-error --insecure --max-time 20 \
+        --resolve "$host:443:$CONTROLLER_IP" --output /dev/null --write-out '%{http_code}' \
+        --header 'Content-Type: application/json' \
+        --data "{\"user\":\"$user\",\"password\":\"jihwija-test-$user\"}" "https://$host/login")
+    [[ "$status" == "$expected" ]] || die "Unexpected Grafana login status $status for $user"
 }
 
 wait_for_namespace_deletion() {
@@ -424,7 +448,7 @@ main() {
     controller env DEBIAN_FRONTEND=noninteractive /workspace/install.sh
 
     log "Initializing Jihwija without interactive prompts"
-    controller jihwija init "$INVENTORY" \
+    controller jihwija init "$INVENTORY" --no-ldap \
         --ansible-user ansible \
         --k3s-version v1.36.1+k3s1 \
         --lan-cidr 172.31.42.0/24 \
@@ -453,6 +477,24 @@ main() {
         --node-dhcp-definition test-controller= \
         --node-dhcp-definition test-worker-1= \
         --node-dhcp-definition test-worker-2=
+
+    log "Verifying the read-only test account"
+    compose exec --no-TTY ldap sh -ec '
+        export LDAPTLS_CACERT=/trust/ca.pem
+        ldapsearch -LLL -x -H ldaps://172.31.42.13 -D uid=reader,dc=example,dc=test \
+            -y /trust/reader.password -b dc=example,dc=test "(uid=alice)" uid | grep -q "uid: alice"
+        if ldapmodify -x -H ldaps://172.31.42.13 -D uid=reader,dc=example,dc=test -y /trust/reader.password <<EOF
+dn: uid=alice,dc=example,dc=test
+changetype: modify
+replace: sn
+sn: disallowed
+EOF
+        then
+            exit 1
+        else
+            test "$?" = 50
+        fi
+    '
 
     log "Installing K3s on the three nodes"
     controller env JIHWIJA_ENV_FILE="$TEST_ENV" jihwija install k3s
@@ -493,8 +535,12 @@ main() {
     controller k3s kubectl get service/mimir -n jihwija-system
     teardown_service mimir
 
+    # Only Grafana is under test for LDAP. The earlier single-service installs
+    # have no administrator API credentials and have already been torn down.
+    configure_test_ldap
     deploy_service grafana
     curl_service Grafana grafana.172.31.42.10.sslip.io /api/health '"database"[[:space:]]*:[[:space:]]*"ok"'
+    verify_grafana_ldap
     teardown_service grafana
 
     deploy_service alloy

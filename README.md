@@ -36,6 +36,7 @@ Comprehensive operational and architecture guides are available in [`docs/`](doc
 | Guide | Description |
 | :--- | :--- |
 | **[CLI Command Reference](docs/CLI_REFERENCE.md)** | Complete mapping from the Jihwija CLI to its native playbooks and plumbing scripts. |
+| **[LDAP Service Access](docs/LDAP.md)** | Configure a read-only directory connection, activate services, and manage per-user access. |
 | **[Cluster Setup Guide](docs/SETUP.md)** | Step-by-step walkthrough for cluster initialization, K3s provisioning, service deployment, and node management via the Jihwija CLI or manual native pipelines. |
 | **[User Setup Guide](docs/SETUP_USERS.md)** | Dedicated guide for multi-tenant user provisioning, filesystem/K3s quotas, password updates, and service integrations. |
 | **[Web UI Tunneling](docs/TUNNELING.md)** | Instructions for accessing cluster dashboards (Rancher, Harbor, Portainer, Argo, Grafana) from remote workstations via SOCKS5 proxy. |

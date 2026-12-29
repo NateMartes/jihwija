@@ -32,10 +32,12 @@ metadata:
     jihwija.io/service: grafana
 spec:
   secretName: grafana-tls
+  subject:
+    organizations: [Jihwija Grafana]
   dnsNames:
     - ${GRAFANA_HOSTNAME}
   issuerRef:
-    apiGroup: cert-manager.io
+    group: cert-manager.io
     kind: Issuer
     name: grafana-selfsigned
 ---

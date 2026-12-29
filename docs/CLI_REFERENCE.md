@@ -19,6 +19,10 @@ by a specific command.
 | Action | Jihwija CLI Command | Native Manual Command |
 | :--- | :--- | :--- |
 | **Initialize Inventory** | `sudo jihwija init [FILE]` | Edit `ansible/inventory.yml` and `group_vars/all.yml`, or run `sudo ./scripts/plumbing-scripts/init-cluster.py [FILE]` |
+| **Check Directory** | `sudo jihwija ldap check` | `sudo ./scripts/plumbing-scripts/ldap.py check` |
+| **Inspect LDAP Access** | `sudo jihwija ldap status` | `sudo ./scripts/plumbing-scripts/ldap.py status` |
+| **Activate or Reconcile LDAP** | `sudo jihwija ldap apply SERVICE` | `sudo ./scripts/plumbing-scripts/ldap.py apply SERVICE` |
+| **Rotate LDAP Bind Password** | `sudo jihwija ldap rotate` | `sudo ./scripts/plumbing-scripts/ldap.py rotate` |
 | **Install K3s** | `sudo jihwija install k3s` | `cd ansible && ansible-playbook -i inventory.yml setup-k3s.yml` |
 | **Uninstall K3s** | `sudo jihwija uninstall k3s` | `cd ansible && ansible-playbook -i inventory.yml remove-k3s.yml` |
 | **Restart K3s** | — | `cd ansible && ansible-playbook -i inventory.yml restart-k3s.yml` |
@@ -30,8 +34,8 @@ by a specific command.
 | **Untaint GPU Nodes** | — | `sudo ./scripts/plumbing-scripts/k3s-untaint-gpu-nodes.py` |
 | **Add Worker Node** | `sudo jihwija add node <name> <ip>` | `sudo ./scripts/plumbing-scripts/add-node.py <name> <ip>` |
 | **Remove Worker Node** | `sudo jihwija remove node <name>` | `sudo ./scripts/plumbing-scripts/remove-node.py <name>` |
-| **Set Service Hostname** | `sudo jihwija set hostname <service> <fqdn>` | `sudo ./scripts/plumbing-scripts/set-hostname.py <service> <fqdn>` |
-| **Set Service Secret** | `sudo jihwija set secret <key>` | `sudo ./scripts/plumbing-scripts/set-secret.py <key>` |
+| **Set Service Variables** | `sudo jihwija set variable all` or `sudo jihwija set variable NAME [VALUE]` | `sudo ./scripts/plumbing-scripts/set-variable.py NAME [VALUE]` |
+| **Set Service Secrets** | `sudo jihwija set secret all` or `sudo jihwija set secret NAME` | `sudo ./scripts/plumbing-scripts/set-secret.py NAME` |
 | **Enable Quotas** | `sudo jihwija enable quotas <path>` | `sudo ./scripts/plumbing-scripts/enable-quotas.py <path>` |
 | **Disable Quotas** | `sudo jihwija disable quotas <path>` | `sudo ./scripts/plumbing-scripts/disable-quotas.py <path>` |
 | **Enable Service** | `sudo jihwija enable service <service>` | `sudo ./scripts/plumbing-scripts/enable-service.py <service>` |
@@ -52,6 +56,8 @@ by a specific command.
 | **Remove User (Selective)** | `sudo jihwija remove user [name] --only <list>` | `sudo ./scripts/plumbing-scripts/remove-user.py -u [name] --only <list>` |
 | **Grant Argo Template Administration** | `sudo jihwija grant user <name> argo-template-admin` | `sudo ./scripts/plumbing-scripts/grant-user-privilege.py <name> argo-template-admin` |
 | **Revoke Argo Template Administration** | `sudo jihwija revoke user <name> argo-template-admin` | `sudo ./scripts/plumbing-scripts/revoke-user-privilege.py <name> argo-template-admin` |
+| **Grant Grafana Viewer** | `sudo jihwija grant user <name> grafana-viewer` | `sudo ./scripts/plumbing-scripts/grant-user-privilege.py <name> grafana-viewer` |
+| **Revoke Grafana Viewer** | `sudo jihwija revoke user <name> grafana-viewer` | `sudo ./scripts/plumbing-scripts/revoke-user-privilege.py <name> grafana-viewer` |
 
 ## Component Plumbing Commands
 

@@ -51,7 +51,8 @@ def main():
     state = load_state(username)
     # Missing flags are treated as managed for compatibility with older state files.
     def was_created(key: str) -> bool:
-        return state.get(key) is not False
+        service = key.removesuffix("_account")
+        return state.get(key) is not False and state.get("auth_sources", {}).get(service) != "ldap"
 
     harbor_host = None
     rancher_host = None

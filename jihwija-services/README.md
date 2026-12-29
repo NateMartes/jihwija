@@ -25,19 +25,17 @@ store images for ARM64, AMD64, and other platforms.
 
 ### 2. Configure hostnames and initial credentials
 
-Use Jihwija to store hostnames and initial credentials in the protected
-`/opt/jihwija/etc/jihwija.env` file:
+Initialization sets the default hostnames to `<service>.<controller-ip>.sslip.io`.
+Review the hostnames and enter initial credentials in the protected
+`/opt/jihwija/etc/jihwija.env` file with these commands:
 
 ```bash
-sudo jihwija set hostname rancher rancher.10.42.0.31.sslip.io
-sudo jihwija set hostname harbor harbor.10.42.0.31.sslip.io
-sudo jihwija set hostname portainer portainer.10.42.0.31.sslip.io
-sudo jihwija set hostname argo argo.10.42.0.31.sslip.io
-sudo jihwija set hostname grafana grafana.10.42.0.31.sslip.io
-sudo jihwija set secret RANCHER_BOOTSTRAP_PASSWORD
-sudo jihwija set secret HARBOR_ADMIN_PASSWORD
-sudo jihwija set secret GRAFANA_ADMIN_PASSWORD
+sudo jihwija set variable all
+sudo jihwija set secret all
 ```
+
+Press Enter to keep a current value or skip a secret that is unavailable yet.
+Use `jihwija set variable ARGO_HOSTNAME argo.example.org` to change one hostname.
 
 `HARBOR_ADMIN_PASSWORD` is the initial password for Harbor's built-in `admin`
 account. `RANCHER_BOOTSTRAP_PASSWORD` is Rancher's first-login password. Change
@@ -57,6 +55,9 @@ HTTPS endpoint. The workflow controller and Argo Server use their Kubernetes
 service accounts and the standard in-cluster API configuration. Do not set
 `ARGO_INSECURE_SKIP_TLS_VERIFY` on those Pods: it selects Argo's explicit
 Kubernetes-client configuration without supplying an API server address.
+
+For directory-backed logins, follow the [LDAP setup guide](../docs/LDAP.md).
+Choose automatic activation during initialization to enable LDAP during deployment.
 
 ### 3. Remove a previous standalone Argo installation
 
@@ -186,9 +187,8 @@ sudo k3s kubectl get nodes \
   -o custom-columns='NAME:.metadata.name,GPU:.status.allocatable.nvidia\.com/gpu'
 ```
 
-`jihwija install k3s` installs this discovery support and automatically applies
-the GPU taint. It is reconciled again when a node is added or the service bundle
-is deployed. Maintainers can also run the same plumbing operation directly:
+`jihwija install k3s` installs GPU discovery by default. GPU tainting is opt-in.
+To reserve GPU nodes for workloads with a matching toleration, run:
 
 ```bash
 sudo ./scripts/plumbing-scripts/k3s-taint-gpu-nodes.py
@@ -196,8 +196,11 @@ sudo ./scripts/plumbing-scripts/k3s-taint-gpu-nodes.py
 
 This applies `nvidia.com/gpu=true:NoSchedule` to every node discovered by NFD
 or advertising an allocatable GPU. GPU workloads must request
-`nvidia.com/gpu: 1` and include the matching toleration. To allow ordinary
-workloads on those nodes again:
+`nvidia.com/gpu: 1` and include the matching toleration. Run the command again
+after adding GPU nodes if you want to reserve them too.
+
+To remove the GPU taint, including one applied automatically by an older
+installation, run:
 
 ```bash
 sudo ./scripts/plumbing-scripts/k3s-untaint-gpu-nodes.py
