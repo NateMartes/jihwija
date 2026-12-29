@@ -405,7 +405,7 @@ verify_observability_data_path() {
 
 verify_alloy_retries_and_stays_ready() {
     backend=$1
-    controller k3s kubectl rollout status daemonset --all \
+    controller k3s kubectl rollout status daemonset \
         -n jihwija-system --timeout="$SERVICE_TIMEOUT"
     controller sh -ec '
         backend=$1
