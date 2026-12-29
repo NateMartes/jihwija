@@ -16,11 +16,38 @@ jobs:
   validate:
     name: Validate release candidate
     runs-on: ubuntu-latest
+    outputs:
+      release_only: ${{ steps.changes.outputs.release_only }}
     permissions:
       contents: read
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Identify a release-only update
+        id: changes
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # Check the entire push, including any changes merged alongside the release.
+          if [[ "$GITHUB_EVENT_NAME" != push || -z "$BEFORE" ]] ||
+              ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "release_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only --no-renames "$BEFORE" "$GITHUB_SHA")
+          expected=$(printf '%s\n' .release-please-manifest.json CHANGELOG.md jihwija/__init__.py pyproject.toml)
+          if [[ "$changed" == "$expected" ]] &&
+              git diff --quiet -I '^version = "[0-9.]*"$' "$BEFORE" "$GITHUB_SHA" -- pyproject.toml &&
+              git diff --quiet -I '^__version__ = "[0-9.]*"  # x-release-please-version$' \
+                "$BEFORE" "$GITHUB_SHA" -- jihwija/__init__.py; then
+            echo "release_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release_only=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -32,19 +59,29 @@ jobs:
         run: python -m pip install --upgrade build pip -e '.[test]'
 
       - name: Run tests
-        run: python -m pytest
+        run: |
+          if [[ "${{ steps.changes.outputs.release_only }}" == true ]]; then
+            python -m pytest tests/test_release_metadata.py
+          else
+            python -m pytest
+          fi
 
       - name: Build Python distributions
+        if: steps.changes.outputs.release_only != 'true'
         run: python -m build
 
       - name: Install documentation build dependencies
+        if: steps.changes.outputs.release_only != 'true'
         run: sudo apt-get update && sudo apt-get install --yes pandoc
 
       - name: Build and validate man pages
+        if: steps.changes.outputs.release_only != 'true'
         run: make -C docs check
 
   container-integration:
     name: Test Jihwija in containers
+    needs: validate
+    if: needs.validate.outputs.release_only != 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/test-jihwija-in-containers.yml
@@ -54,6 +91,10 @@ jobs:
     needs:
       - validate
       - container-integration
+    if: >-
+      !cancelled() && needs.validate.result == 'success' &&
+      (needs.container-integration.result == 'success' ||
+       (needs.validate.outputs.release_only == 'true' && needs.container-integration.result == 'skipped'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
