@@ -403,24 +403,44 @@ verify_observability_data_path() {
     fi
 }
 
+alloy_retry_count() {
+    local collector counter
+    case "$1" in
+        loki) collector=logs; counter=loki_write_batch_retries_total ;;
+        mimir) collector=metrics; counter=prometheus_remote_storage_samples_retried_total ;;
+        *) die "Unknown Alloy backend $1" ;;
+    esac
+    controller sh -ec '
+        pods=$(k3s kubectl get pods -n jihwija-system \
+            -l "jihwija.io/service=alloy,app.kubernetes.io/name=$1" -o name)
+        [ -n "$pods" ] || { echo "No Alloy $1 collectors found" >&2; exit 1; }
+        total=0
+        for pod in $pods; do
+            metrics=$(k3s kubectl get --raw "/api/v1/namespaces/jihwija-system/pods/${pod#pod/}:12345/proxy/metrics")
+            count=$(printf "%s\n" "$metrics" | awk -v counter="$2" '\''
+                index($1, counter "{") == 1 { sum += $2; found = 1 }
+                END { if (!found) exit 1; print sum + 0 }
+            '\'') || { echo "Missing $2 on $pod" >&2; exit 1; }
+            total=$((total + count))
+        done
+        echo "$total"
+    ' sh "$collector" "$counter"
+}
+
 verify_alloy_retries_and_stays_ready() {
-    backend=$1
+    local backend=$1 baseline=${2:-0} count attempt
+    log "Checking Alloy retries while $backend is unavailable"
     controller k3s kubectl rollout status daemonset \
         -n jihwija-system --timeout="$SERVICE_TIMEOUT"
-    controller sh -ec '
-        backend=$1
-        attempt=0
-        while [ "$attempt" -lt 24 ]; do
-            if k3s kubectl logs -n jihwija-system \
-                -l jihwija.io/service=alloy --all-containers --since=5m \
-                2>/dev/null | grep -Eiq "$backend.*(error|failed|retry|refused|no such host)|(error|failed|retry|refused|no such host).*$backend"; then
-                exit 0
-            fi
-            attempt=$((attempt + 1))
-            sleep 5
-        done
-        exit 1
-    ' sh "$backend"
+    for ((attempt=0; attempt<24; attempt++)); do
+        count=$(alloy_retry_count "$backend")
+        if (( count > baseline )); then
+            log "Alloy $backend retries increased from $baseline to $count"
+            return 0
+        fi
+        sleep 5
+    done
+    die "Alloy did not retry $backend within two minutes (initial $baseline, final $count)."
 }
 
 main() {
@@ -566,10 +586,13 @@ EOF
             grep -q jihwija-cluster-health
     ' sh jihwija-test-grafana
 
+    local loki_retries mimir_retries
+    loki_retries=$(alloy_retry_count loki)
     teardown_service loki 1
-    verify_alloy_retries_and_stays_ready loki
+    verify_alloy_retries_and_stays_ready loki "$loki_retries"
+    mimir_retries=$(alloy_retry_count mimir)
     teardown_service mimir 1
-    verify_alloy_retries_and_stays_ready mimir
+    verify_alloy_retries_and_stays_ready mimir "$mimir_retries"
     teardown_service alloy 1
     teardown_service grafana 1
     delete_test_namespace jihwija-system
