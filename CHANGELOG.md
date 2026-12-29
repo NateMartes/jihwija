@@ -3,6 +3,14 @@
 All notable changes to Jihwija are recorded here. Release Please updates this
 file from Conventional Commit messages as part of each release pull request.
 
+## [0.2.1](https://github.com/NateMartes/k3s-turing-pi/compare/v0.2.0...v0.2.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* release pipeline should not cause test pipeline again on merge ([bb512f6](https://github.com/NateMartes/k3s-turing-pi/commit/bb512f612f586b0dbe5503514d91de23b5701233))
+* release pipeline should not cause test pipeline again on merge ([f2aa47c](https://github.com/NateMartes/k3s-turing-pi/commit/f2aa47c9b6140b83dbdd452b5f402cb1727ff3fe))
+
 ## [0.2.0](https://github.com/NateMartes/k3s-turing-pi/compare/v0.1.0...v0.2.0) (2026-12-29)
 
 
