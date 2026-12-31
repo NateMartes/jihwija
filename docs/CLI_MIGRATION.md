@@ -12,7 +12,7 @@ giving 24 command paths including the `set hostname` alias.
 | --- | --- | --- | --- |
 | [x] | `init INVENTORY` | `commands/init.py` | Initialize cluster inventory, settings and optional LDAP access. |
 | [x] | `install k3s` | `commands/install.py` | Install or reconcile K3s. |
-| [ ] | `uninstall k3s` | `uninstall-k3s.py` | Confirm and remove K3s from all inventory nodes. |
+| [x] | `uninstall k3s` | `commands/uninstall.py` | Confirm and remove K3s from all inventory nodes. |
 | [ ] | `add node HOSTNAME IP` | `add-node.py` | Add and provision a worker. |
 | [ ] | `remove node HOSTNAME` | `remove-node.py` | Drain and remove a worker. |
 | [ ] | `enable quotas PATH` | `enable-quotas.py` | Enable filesystem user quotas. |

@@ -63,28 +63,32 @@ The service readiness timeout defaults to 45 minutes and can be changed with
 normal Ubuntu VM job rather than an `ubuntu-slim` or job-container runner; a
 larger or self-hosted runner is recommended for the complete service sequence.
 
-## Open an operator shell
+## Open a controller shell
 
 From the repository root, run:
 
 ```bash
-./tests/test-env/create-jiwhija-with-containers
+./tests/test-env/create-jiwhija-with-containers.sh
 ```
 
-The script starts the three nodes, OpenLDAP, and the operator. It checks
-Ansible connectivity and an authenticated LDAPS bind before opening a Bash
-shell in `/workspace/tests/test-env` on the operator. The checkout is mounted
-read-only, and the operator can read the LDAP fixture credentials at `/test-ldap`.
+The script starts the three nodes, OpenLDAP, and the operator. It installs the
+current Jihwija checkout into `/opt/jihwija` on the controller, checks SSH,
+Ansible connectivity, and an authenticated LDAPS bind, then opens a Bash shell
+in `/workspace/tests/test-env` on the controller. The checkout is mounted
+read-only, and the controller can read the LDAP fixture credentials at
+`/test-ldap`.
 
-To test initialization from that shell, run:
+To initialize the cluster and install K3s from that shell, run:
 
 ```bash
 source ./ldap-users.sh
-python3 -m jihwija.cli init inventory.yml --ansible-user ansible "${LDAP_TEST_OPTIONS[@]}"
+jihwija init inventory.yml --ansible-user ansible "${LDAP_TEST_OPTIONS[@]}"
+jihwija install k3s
 ```
 
-The operator writes the generated configuration to `/tmp/jihwija` inside the
-container. Type `exit` to leave the shell and keep the containers running.
+Jihwija writes the generated configuration to `/opt/jihwija` inside the
+controller container. Type `exit` to leave the shell and keep the containers
+running.
 
 ## Run an interactive playground
 

@@ -8,7 +8,6 @@ Use the installed Jihwija Python environment to run them.
 
 | Script | Purpose |
 | --- | --- |
-| `uninstall-k3s.py` | Confirm and remove K3s from every inventory node. |
 | `add-node.py` | Validate, inventory, and provision a worker node. |
 | `remove-node.py` | Drain, uninstall, delete, and uninventory a worker node. |
 | `set-secret.py` | Update one or all protected service secrets. |

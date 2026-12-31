@@ -2,6 +2,7 @@ import click
 
 from jihwija.commands.init import init
 from jihwija.commands.install import install
+from jihwija.commands.uninstall import uninstall
 from jihwija.lib.io.logging import configure_logging
 
 __version__ = "0.2.1"  # x-release-please-version
@@ -24,6 +25,7 @@ def main(ctx: click.Context, debug: bool, verbose: bool) -> None:
 
 main.add_command(init)
 main.add_command(install)
+main.add_command(uninstall)
 
 
 if __name__ == "__main__":
