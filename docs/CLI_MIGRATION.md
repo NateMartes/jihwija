@@ -14,7 +14,7 @@ giving 24 command paths including the `set hostname` alias.
 | [x] | `install k3s` | `commands/install.py` | Install or reconcile K3s. |
 | [x] | `uninstall k3s` | `commands/uninstall.py` | Confirm and remove K3s from all inventory nodes. |
 | [x] | `add node HOSTNAME IP` | `commands/add.py` | Add and provision a worker. |
-| [ ] | `remove node HOSTNAME` | `remove-node.py` | Drain and remove a worker. |
+| [x] | `remove node HOSTNAME` | `commands/remove.py` | Drain and remove a worker. |
 | [ ] | `enable quotas PATH` | `enable-quotas.py` | Enable filesystem user quotas. |
 | [ ] | `disable quotas PATH` | `disable-quotas.py` | Disable filesystem user quotas. |
 | [ ] | `deploy` | `deploy-services.py` | Deploy enabled services, wait for readiness, establish trust and apply configured LDAP access. |

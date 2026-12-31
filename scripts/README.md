@@ -8,7 +8,6 @@ Use the installed Jihwija Python environment to run them.
 
 | Script | Purpose |
 | --- | --- |
-| `remove-node.py` | Drain, uninstall, delete, and uninventory a worker node. |
 | `set-secret.py` | Update one or all protected service secrets. |
 | `set-variable.py` | Configure one or all service variables and optionally redeploy affected services. |
 | `deploy-services.py` | Render, apply, wait for, and report service deployments. |

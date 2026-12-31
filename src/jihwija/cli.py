@@ -3,6 +3,7 @@ import click
 from jihwija.commands.add import add
 from jihwija.commands.init import init
 from jihwija.commands.install import install
+from jihwija.commands.remove import remove
 from jihwija.commands.uninstall import uninstall
 from jihwija.lib.io.logging import configure_logging
 
@@ -28,6 +29,7 @@ main.add_command(init)
 main.add_command(install)
 main.add_command(uninstall)
 main.add_command(add)
+main.add_command(remove)
 
 
 if __name__ == "__main__":
