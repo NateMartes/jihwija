@@ -1,5 +1,15 @@
-class JihwijaError(RuntimeError):
-    """Base class for errors that can be reported to the operator."""
+import click
+
+
+class JihwijaError(click.ClickException):
+    """Base class for errors that can be reported to the operator.
+
+    Click reports these as ``Error: <Type>: <message>`` and exits with
+    status 1 without a traceback, so commands can let them propagate.
+    """
+
+    def format_message(self) -> str:
+        return f"{type(self).__name__}: {self.message}"
 
 
 class ConfigurationError(JihwijaError):

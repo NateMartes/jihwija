@@ -8,7 +8,6 @@ Use the installed Jihwija Python environment to run them.
 
 | Script | Purpose |
 | --- | --- |
-| `install-k3s.py` | Run the K3s setup playbook, enable GPU discovery, and show nodes. |
 | `uninstall-k3s.py` | Confirm and remove K3s from every inventory node. |
 | `add-node.py` | Validate, inventory, and provision a worker node. |
 | `remove-node.py` | Drain, uninstall, delete, and uninventory a worker node. |

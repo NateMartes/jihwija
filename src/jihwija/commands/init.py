@@ -87,10 +87,8 @@ def init(inventory: Path, **options: object) -> None:
     require_root()
     try:
         initialize(SimpleNamespace(inventory=inventory, **options))
-    except JihwijaError as exc:
-        raise click.ClickException(f"{type(exc).__name__}: {exc}") from exc
     except (OSError, ValueError) as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise JihwijaError(str(exc)) from exc
 
 
 def configuration_defaults(

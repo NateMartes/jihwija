@@ -60,6 +60,10 @@ CHART_NAMES = {
     "alloy": "alloy",
 }
 
+GPU_DISCOVERY_NAMESPACE = "nvidia-device-plugin"
+GPU_DISCOVERY_SELECTOR = "app.kubernetes.io/instance=nvidia-device-plugin"
+GPU_DISCOVERY_TIMEOUT = "10m"
+
 
 def validate_hostname(value: str) -> str:
     """Return a valid DNS hostname or raise a configuration error."""
