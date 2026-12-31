@@ -56,8 +56,8 @@ The Jihwija CLI (`jihwija`) wraps the underlying Ansible playbooks and plumbing 
 Run the installer on the Ubuntu host designated as the K3s server:
 
 ```bash
-git clone https://github.com/NateMartes/k3s-turing-pi.git
-cd k3s-turing-pi
+git clone https://github.com/NateMartes/jihwija.git
+cd jihwija
 sudo ./install.sh
 ```
 
@@ -204,7 +204,7 @@ sudo jihwija remove user alice --yes
 This is the original native workflow. Maintainers can execute each playbook, script, and manifest directly without installing the CLI overlay.
 
 ```
-k3s-turing-pi/
+jihwija/
 ├── ansible/                  # Ansible playbooks and inventory
 ├── argo/                     # Argo Workflow Runner RBAC & examples
 ├── etc/                      # Environment variables and profile scripts

@@ -74,8 +74,8 @@ After installation, use `man jihwija` for the CLI reference or, for example,
 Run the installer from a release checkout on the Ubuntu machine designated as the K3s server:
 
 ```bash
-git clone https://github.com/NateMartes/k3s-turing-pi.git
-cd k3s-turing-pi
+git clone https://github.com/NateMartes/jihwija.git
+cd jihwija
 sudo ./install.sh
 ```
 
