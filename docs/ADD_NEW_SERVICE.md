@@ -31,9 +31,9 @@ that service. Disabling it removes the manifest from Kustomize, deletes its
 | :--- | :--- |
 | `jihwija-services/<name>.yaml` | Defines the K3s `HelmChart` and any supporting resources. |
 | `jihwija-services/kustomization.yaml` | Selects services that are enabled by default. |
-| `scripts/plumbing-scripts/lib/service_management.py` | Maps the CLI service name to its manifest and HelmChart name. |
+| `src/jihwija/lib/config.py` | Maps the CLI service name to its manifest and HelmChart name. |
 | `scripts/plumbing-scripts/deploy-services.py` | Renders configuration and waits for the service's workloads. |
-| `scripts/plumbing-scripts/lib/service_management.py` | Registers a hostname if the service exposes an ingress. |
+| `src/jihwija/lib/config.py` | Registers a hostname if the service exposes an ingress. |
 | `scripts/plumbing-scripts/set-secret.py` | Allowlists secrets that operators may store with the CLI. |
 | `etc/jihwija.env.example` | Documents configuration required by the service. |
 
@@ -99,7 +99,7 @@ logic described below.
 ## 3. Register the service
 
 Add the service to both mappings in
-`scripts/plumbing-scripts/lib/service_management.py`:
+`src/jihwija/lib/config.py`:
 
 ```python
 SERVICE_MANIFESTS = {
@@ -186,7 +186,7 @@ Jihwija release.
 If the service exposes an ingress, add a variable such as
 `METRICS_SERVER_HOSTNAME` to:
 
-1. `HOSTNAMES` in `scripts/plumbing-scripts/lib/service_management.py`.
+1. `HOSTNAMES` in `src/jihwija/lib/config.py`.
 2. `etc/jihwija.env.example` and the test environment when applicable.
 
 Use the variable in the manifest as an exact placeholder:
@@ -273,19 +273,16 @@ At minimum:
 2. Add any public CLI or environment configuration to the relevant setup and
    reference documentation.
 3. Add focused tests for new rendering, cleanup, or validation logic.
-4. Add new executable plumbing commands to `SCRIPT_NAMES` in
-   `tests/plumbing_harness.py`.
 
-The repository test suite already checks that all YAML manifests parse, all
-public routes point to executable plumbing, and every executable plumbing
-script follows the command contract.
-
-Run:
+Install the CLI with `python -m pip install -e '.[test]'` in a virtual
+environment. Run `python -m pytest` with the path to your new test file,
+then check the man pages.
 
 ```bash
-pytest
 make -C docs check
 ```
+
+See the [container test environment](../tests/test-env/README.md) for integration testing.
 
 ## 10. Verify the service on a cluster
 

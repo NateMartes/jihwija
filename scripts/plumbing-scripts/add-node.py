@@ -5,26 +5,23 @@ import argparse
 import ipaddress
 import subprocess
 
-from lib.jihwija_common import (
-    GROUP_VARS_PATH,
-    INVENTORY_PATH,
-    JihwijaError,
+from lib.jihwija_common import run_plumbing
+from jihwija.lib import paths
+from jihwija.lib.ansible.common import run_ansible_playbook
+from jihwija.lib.kubernetes.common import kubectl
+from jihwija.lib.ansible.inventory import (
     add_host,
     group_for_host,
     inventory_groups,
     inventory_hosts,
-    load_yaml,
     preflight_host,
-    prompt,
-    prompt_bool,
     remove_host,
-    require_root,
-    run_ansible_playbook,
-    run_plumbing,
     validate_networks,
-    write_yaml,
-    kubectl,
 )
+from jihwija.lib.common import require_root
+from jihwija.lib.errors import JihwijaError
+from jihwija.lib.io.file import load_yaml, write_yaml
+from jihwija.lib.io.stdin import prompt, prompt_bool
 
 
 def main() -> None:
@@ -41,8 +38,8 @@ def main() -> None:
     args = parser.parse_args()
     require_root()
     try:
-        inventory = load_yaml(INVENTORY_PATH)
-        settings = load_yaml(GROUP_VARS_PATH)
+        inventory = load_yaml(paths.inventory_path())
+        settings = load_yaml(paths.group_vars_path())
         hosts = inventory_hosts(inventory)
         address = str(ipaddress.ip_address(args.ip_address))
         lan = ipaddress.ip_network(settings["k3s_lan_cidr"], strict=False)
@@ -94,7 +91,7 @@ def main() -> None:
             remove_host(inventory, args.hostname)
         add_host(inventory, group, args.hostname, variables)
         validate_networks(settings, inventory_hosts(inventory))
-        backup = write_yaml(INVENTORY_PATH, inventory)
+        backup = write_yaml(paths.inventory_path(), inventory)
         print(f"Saved worker {args.hostname} ({address}) in group {group}.")
         if backup:
             print(f"Previous inventory: {backup}")

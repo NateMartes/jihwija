@@ -5,11 +5,14 @@ import argparse
 import re
 import subprocess
 
-from lib.jihwija_common import (
-    JihwijaError, kubectl, parse_env, prompt, prompt_bool, require_root,
-    run_plumbing, validate_hostname, write_env,
-)
-from lib.service_management import CHART_NAMES, HOSTNAMES, update_argo_profile
+from lib.jihwija_common import run_plumbing
+from jihwija.lib.errors import JihwijaError
+from jihwija.lib.common import require_root
+from jihwija.lib.user.common import update_argo_profile
+from jihwija.lib.config import CHART_NAMES, HOSTNAMES, validate_hostname
+from jihwija.lib.io.env import parse_env, write_env
+from jihwija.lib.io.stdin import prompt, prompt_bool
+from jihwija.lib.kubernetes.common import kubectl
 
 VARIABLES = (*HOSTNAMES.values(), "RANCHER_CLUSTER_ID")
 

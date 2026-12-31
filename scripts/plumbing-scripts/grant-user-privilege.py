@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
-from lib import directory
+from jihwija.lib.errors import JihwijaError
+from jihwija.lib.ldap.common import ldap_state_lock
 
 from lib.platform_common import get_user, require_root
 from lib.user_privileges import PRIVILEGES, grant_privilege, validate_username
@@ -23,7 +24,7 @@ def main():
     grant(args)
 
 
-@directory.serialized
+@ldap_state_lock()
 def grant(args):
     username = validate_username(args.username)
     get_user(username)
@@ -34,4 +35,7 @@ def grant(args):
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except JihwijaError as exc:
+        raise SystemExit(f"ERROR: {exc}") from exc

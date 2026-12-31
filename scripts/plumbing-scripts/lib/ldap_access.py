@@ -5,12 +5,25 @@ from contextlib import contextmanager
 import os
 import sys
 
-from . import directory, ldap_bootstrap, ldap_services, user_common
-from .jihwija_common import JihwijaError, parse_env, prompt, secure_value, write_env
+from jihwija.lib.ldap.common import (
+    ldap_bind_account,
+    ldap_lookup,
+    ldap_password_file,
+    ldap_ping,
+    ldap_required_config,
+    ldap_service_config,
+    ldap_state_read,
+    ldap_state_write,
+)
+from . import ldap_bootstrap, ldap_services, user_common
+from jihwija.lib.config import LDAP_SERVICES, LDAP_SERVICES_READ_ACCOUNT_REQUIRED
+from jihwija.lib.io.env import parse_env, write_env
+from jihwija.lib.io.stdin import prompt, secure_value
+from jihwija.lib.errors import JihwijaError
 
 
 def require_active(service, config):
-    entry = directory.read("access").get(service)
+    entry = ldap_state_read("access").get(service)
     if not entry or not entry.get("active") or "pending" in entry:
         raise JihwijaError(f"Run jihwija ldap apply {service} before provisioning.")
     if not ldap_services.live(service, config, entry["users"])[1]:
@@ -19,15 +32,15 @@ def require_active(service, config):
 
 
 def preflight(username, services, hosts):
-    config = directory.read("config")
+    config = ldap_state_read("config")
     if not config:
         return {}
-    identity = directory.lookup(config, username)
-    for service, entry in directory.read("access").items():
+    identity = ldap_lookup(config, username)
+    for service, entry in ldap_state_read("access").items():
         for name, existing in entry["users"].items():
             if name == username or existing["id"] == identity["id"]:
                 raise JihwijaError(f"LDAP identity already authorized for {service}. Check existing grants.")
-    selected = set(services).intersection(directory.SERVICES)
+    selected = set(services).intersection(LDAP_SERVICES)
     for service in sorted(selected):
         require_active(service, config)
         if hosts[service] != os.getenv(service.upper() + "_HOSTNAME"):
@@ -37,17 +50,17 @@ def preflight(username, services, hosts):
 
 
 def publish(service, config, users, *, activate=False, password=None):
-    access = directory.read("access")
+    access = ldap_state_read("access")
     entry = access.setdefault(service, {"users": {}, "active": False})
     entry["pending"] = users
     entry.pop("failed", None)
-    directory.write("access", access)
+    ldap_state_write("access", access)
     try:
         ldap_services.apply(service, config, users, activating=activate, admin_password=password,
                             administrator=entry.get("administrator"))
     except Exception:
         entry["failed"] = True
-        directory.write("access", access)
+        ldap_state_write("access", access)
         raise
     entry["users"] = users
     if service == "rancher" and not entry.get("administrator"):
@@ -55,16 +68,16 @@ def publish(service, config, users, *, activate=False, password=None):
     entry["active"] = True
     entry.pop("rotation", None)
     entry.pop("pending")
-    directory.write("access", access)
+    ldap_state_write("access", access)
 
 
 def check_service(service, config):
-    if not directory.service_config(service, config)["bind"] and service in directory.ACCOUNT_SERVICES:
+    if not ldap_service_config(service, config)["bind"] and service in LDAP_SERVICES_READ_ACCOUNT_REQUIRED:
         raise JihwijaError(f"{service} requires a read-only LDAP bind account.")
 
 
 def ensure_service_account(config, services, bind_dn=None, bind_password_file=None):
-    needs_account = [service for service in services if service in directory.ACCOUNT_SERVICES]
+    needs_account = [service for service in services if service in LDAP_SERVICES_READ_ACCOUNT_REQUIRED]
     if not needs_account or config["bind"] or config.get("service_bind"):
         return config
     if not sys.stdin.isatty() and not bind_dn:
@@ -73,20 +86,20 @@ def ensure_service_account(config, services, bind_dn=None, bind_password_file=No
             "Supply --ldap-bind-dn and --ldap-bind-password-file."
         )
     print(f"LDAP activation for {', '.join(needs_account)} needs a read-only directory account.")
-    account = directory.bind_account(bind_dn, bind_password_file)
-    directory.check({**config, **account})
+    account = ldap_bind_account(bind_dn, bind_password_file)
+    ldap_ping({**config, **account})
     config = dict(config, service_bind=account)
-    directory.write("config", config)
+    ldap_state_write("config", config)
     return config
 
 
 def activate_on_deploy(services, rancher_admin=None, rancher_password_file=None,
                        bind_dn=None, bind_password_file=None):
     """Called under the deployment lock, after ingress trust and workload readiness."""
-    config = directory.required_config()
-    directory.check(config)
+    config = ldap_required_config()
+    ldap_ping(config)
     config = ensure_service_account(config, services, bind_dn, bind_password_file)
-    access = directory.read("access")
+    access = ldap_state_read("access")
     interactive = sys.stdin.isatty()
     for service in services:
         check_service(service, config)
@@ -116,13 +129,13 @@ def activate_on_deploy(services, rancher_admin=None, rancher_password_file=None,
             if not rancher_admin:
                 raise JihwijaError("Provide --rancher-admin and --rancher-admin-password-file for deployment.")
             user_common.validate_username(rancher_admin)
-            identity = directory.lookup(directory.service_config("rancher", config), rancher_admin)
+            identity = ldap_lookup(ldap_service_config("rancher", config), rancher_admin)
             if entry.get("pending") and entry["pending"] != {rancher_admin: identity}:
                 raise JihwijaError("Retry with the original Rancher activation administrator.")
             print(f"Rancher will grant administrator rights to {rancher_admin}.")
         if not entry.get("users") or entry.get("rotation"):
             if rancher_password_file:
-                password = directory.password_file(rancher_password_file)
+                password = ldap_password_file(rancher_password_file)
             elif interactive:
                 password = secure_value("Rancher directory administrator password")
             else:
@@ -143,11 +156,11 @@ def activate_on_deploy(services, rancher_admin=None, rancher_password_file=None,
 
 
 def activate(service, admin=None, password=None):
-    config = directory.required_config()
+    config = ldap_required_config()
     check_service(service, config)
-    config = directory.service_config(service, config)
-    directory.check(config)
-    entry = directory.read("access").get(service)
+    config = ldap_service_config(service, config)
+    ldap_ping(config)
+    entry = ldap_state_read("access").get(service)
     users = dict(entry["users"]) if entry else {}
     if entry and "pending" in entry:
         # A failed revocation must never be undone by a retry. An incomplete
@@ -164,11 +177,11 @@ def activate(service, admin=None, password=None):
     if service == "rancher" and not users:
         if not admin:
             raise JihwijaError("Specify the directory administrator for Rancher.")
-        users[admin] = directory.lookup(config, admin)
+        users[admin] = ldap_lookup(config, admin)
         if entry and entry.get("pending") and entry["pending"] != users:
             raise JihwijaError("Retry with the original Rancher activation administrator.")
     for name, identity in users.items():
-        if directory.lookup(config, name) != identity:
+        if ldap_lookup(config, name) != identity:
             raise JihwijaError(f"Directory identity changed for {name}. Review the grant before reapplying.")
     publish(service, config, users, activate=True, password=password)
     print(f"{service} LDAP activated and verified.")
@@ -177,21 +190,21 @@ def activate(service, admin=None, password=None):
 def rotate(config, password, admin_password):
     if not config["bind"] and not config.get("service_bind"):
         raise JihwijaError("Anonymous directory searches have no bind password to rotate.")
-    access = directory.read("access")
+    access = ldap_state_read("access")
     if any(not entry.get("active") or "pending" in entry for entry in access.values()):
         raise JihwijaError("Resolve pending LDAP changes before rotating credentials.")
     if config.get("service_bind"):
         config = dict(config, service_bind=dict(config["service_bind"], password=password))
-        directory.check(directory.service_config("harbor", config))
-        access = {service: entry for service, entry in access.items() if service in directory.ACCOUNT_SERVICES}
+        ldap_ping(ldap_service_config("harbor", config))
+        access = {service: entry for service, entry in access.items() if service in LDAP_SERVICES_READ_ACCOUNT_REQUIRED}
     else:
         config = dict(config, password=password)
-        directory.check(config)
+        ldap_ping(config)
     for entry in access.values():
         entry["pending"] = entry["users"]
         entry["rotation"] = True
-    directory.write("access", {**directory.read("access"), **access})
-    directory.write("config", config)
+    ldap_state_write("access", {**ldap_state_read("access"), **access})
+    ldap_state_write("config", config)
     for service, entry in access.items():
         publish(service, config, entry["users"], activate=True,
                 password=admin_password if service == "rancher" else None)
@@ -200,10 +213,10 @@ def rotate(config, password, admin_password):
 
 
 def grant(service, identity):
-    config = directory.required_config()
+    config = ldap_required_config()
     entry = require_active(service, config)
     name = identity["username"]
-    if directory.lookup(config, name) != identity:
+    if ldap_lookup(config, name) != identity:
         raise JihwijaError("Directory identity changed. Fresh approval is required.")
     users = dict(entry["users"])
     if name in users:
@@ -220,10 +233,10 @@ def grant(service, identity):
 
 
 def revoke(service, username):
-    entry = directory.read("access").get(service)
+    entry = ldap_state_read("access").get(service)
     if not entry or (username not in entry["users"] and username not in entry.get("pending", {})):
         return
-    config = directory.required_config()
+    config = ldap_required_config()
     users = dict(entry["users"])
     users.pop(username, None)
     if service == "rancher" and username == entry.get("administrator"):
@@ -269,16 +282,16 @@ def grafana_revoke(username):
 
 
 def status():
-    config = directory.required_config()
-    access = directory.read("access")
-    for service in directory.SERVICES:
+    config = ldap_required_config()
+    access = ldap_state_read("access")
+    for service in LDAP_SERVICES:
         entry = access.get(service, {})
         users = entry.get("users", {})
         try:
             mode, matches = ldap_services.live(service, config, users)
         except JihwijaError as exc:
             mode, matches = str(exc), False
-        if not config["bind"] and not config.get("service_bind") and service in directory.ACCOUNT_SERVICES:
+        if not config["bind"] and not config.get("service_bind") and service in LDAP_SERVICES_READ_ACCOUNT_REQUIRED:
             state = "requires bind account"
         elif entry.get("failed"):
             state = "failed"

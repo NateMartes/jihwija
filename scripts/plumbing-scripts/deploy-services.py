@@ -14,9 +14,12 @@ from pathlib import Path
 
 import yaml
 
-from lib import directory, ldap_access, ldap_charts
+from jihwija.lib.errors import JihwijaError
+from jihwija.lib.ldap.common import ldap_state_lock, ldap_state_read
+from lib import ldap_access, ldap_charts
 from lib.config_env import JIHWIJA_ENV, load_jihwija_env_or_exit
-from lib.service_management import CHART_NAMES, HOSTNAMES, enabled_services
+from jihwija.lib.kubernetes.services import enabled_services
+from jihwija.lib.config import CHART_NAMES, HOSTNAMES, LDAP_SERVICES
 
 HOSTNAME_VARIABLES = tuple(HOSTNAMES.values())
 SERVICE_LABEL = "jihwija.io/service"
@@ -160,7 +163,7 @@ def render(service: str | None) -> str:
     if "${" in rendered:
         die("The rendered manifests contain an unresolved environment placeholder.")
     documents = [document for document in yaml.safe_load_all(rendered) if document]
-    if directory.read("access"):
+    if ldap_state_read("access"):
         ldap_charts.overlay(documents)
         rendered = yaml.safe_dump_all(documents, sort_keys=False)
     if any(
@@ -365,15 +368,15 @@ def main() -> None:
     deploy(args)
 
 
-@directory.serialized
+@ldap_state_lock()
 def deploy(args):
     active_services = enabled_services()
     if args.service and args.service not in active_services:
         print(f"Skipping disabled service: {args.service}")
         return
     selected = {args.service} if args.service else set(active_services)
-    ldap_services = [name for name in directory.SERVICES if name in selected]
-    auto_ldap = ldap_services and directory.read("config").get("auto_apply")
+    ldap_services = [name for name in LDAP_SERVICES if name in selected]
+    auto_ldap = ldap_services and ldap_state_read("config").get("auto_apply")
     if args.service == "harbor" or (args.service is None and "harbor" in active_services):
         wait_for_harbor_database_before_upgrade()
     manifests = render(args.service)
@@ -422,5 +425,7 @@ def deploy(args):
 if __name__ == "__main__":
     try:
         main()
+    except JihwijaError as exc:
+        raise SystemExit(f"ERROR: {exc}") from exc
     except subprocess.CalledProcessError as exc:
         raise SystemExit(exc.returncode) from exc

@@ -78,6 +78,10 @@ services:
       target: operator
     image: jihwija-test-operator:ubuntu24.04
     working_dir: /workspace/tests/test-env
+    environment:
+      PYTHONPATH: /workspace/src
+      JIHWIJA_ROOT: /tmp/jihwija
+      ANSIBLE_HOST_KEY_CHECKING: "False"
     command:
       - /bin/sh
       - -ec
@@ -89,9 +93,12 @@ services:
     volumes:
       - test-ssh:/test-ssh:ro
       - ../..:/workspace:ro
+      - ldap-trust:/test-ldap:ro
     networks:
       - cluster
     depends_on:
+      ldap:
+        condition: service_healthy
       controller:
         condition: service_healthy
       worker-1:

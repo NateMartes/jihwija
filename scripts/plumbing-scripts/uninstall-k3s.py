@@ -4,15 +4,13 @@ from __future__ import annotations
 import argparse
 import subprocess
 
-from lib.jihwija_common import (
-    INVENTORY_PATH,
-    JihwijaError,
-    inventory_hosts,
-    load_yaml,
-    prompt_bool,
-    require_root,
-    run_ansible_playbook,
-)
+from jihwija.lib import paths
+from jihwija.lib.ansible.common import run_ansible_playbook
+from jihwija.lib.ansible.inventory import inventory_hosts
+from jihwija.lib.common import require_root
+from jihwija.lib.errors import JihwijaError
+from jihwija.lib.io.file import load_yaml
+from jihwija.lib.io.stdin import prompt_bool
 
 
 def main() -> None:
@@ -26,9 +24,9 @@ def main() -> None:
     args = parser.parse_args()
     require_root()
     try:
-        if not INVENTORY_PATH.exists():
+        if not paths.inventory_path().exists():
             raise JihwijaError("Run `jihwija init INVENTORY` first.")
-        inventory = load_yaml(INVENTORY_PATH)
+        inventory = load_yaml(paths.inventory_path())
         hosts = inventory_hosts(inventory)
         if not hosts:
             raise JihwijaError("The inventory contains no hosts.")

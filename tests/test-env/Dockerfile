@@ -62,7 +62,11 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
         ansible-core \
         ca-certificates \
+        ldap-utils \
         openssh-client \
+        python3-click \
+        python3-ldap3 \
+        python3-yaml \
         sshpass \
     && rm -rf /var/lib/apt/lists/*
 

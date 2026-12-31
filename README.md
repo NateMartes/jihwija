@@ -89,7 +89,7 @@ sudo ./install.sh
 
 ### Requirements
 
-- **OS:** Ubuntu Linux (22.04, 24.04, or 26.04 LTS recommended) on all nodes.
+- **OS:** Ubuntu 22.04, 24.04, or 26.04 LTS is recommended. The DHCP and default gateway playbooks require Ubuntu on the nodes they configure.
 - **Architecture:** Heterogeneous ARM64 and AMD64 nodes supported. Note: at least one node must be **AMD64 (x86_64)** to run the Harbor registry stack.
 - **SSH & Sudo:** The operator account must have passwordless SSH key access and `sudo` rights on every cluster node.
 

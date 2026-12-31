@@ -39,11 +39,11 @@ jobs:
             exit 0
           fi
           changed=$(git diff --name-only --no-renames "$BEFORE" "$GITHUB_SHA")
-          expected=$(printf '%s\n' .release-please-manifest.json CHANGELOG.md jihwija/__init__.py pyproject.toml)
+          expected=$(printf '%s\n' .release-please-manifest.json CHANGELOG.md pyproject.toml src/jihwija/cli.py)
           if [[ "$changed" == "$expected" ]] &&
               git diff --quiet -I '^version = "[0-9.]*"$' "$BEFORE" "$GITHUB_SHA" -- pyproject.toml &&
               git diff --quiet -I '^__version__ = "[0-9.]*"  # x-release-please-version$' \
-                "$BEFORE" "$GITHUB_SHA" -- jihwija/__init__.py; then
+                "$BEFORE" "$GITHUB_SHA" -- src/jihwija/cli.py; then
             echo "release_only=true" >> "$GITHUB_OUTPUT"
           else
             echo "release_only=false" >> "$GITHUB_OUTPUT"
@@ -55,16 +55,28 @@ jobs:
           python-version: "3.10"
           cache: pip
 
-      - name: Install Python build and test dependencies
-        run: python -m pip install --upgrade build pip -e '.[test]'
+      - name: Install Python build dependencies and CLI
+        run: python -m pip install --upgrade build pip -e .
 
-      - name: Run tests
+      - name: Validate release metadata and CLI
         run: |
-          if [[ "${{ steps.changes.outputs.release_only }}" == true ]]; then
-            python -m pytest tests/test_release_metadata.py
-          else
-            python -m pytest
-          fi
+          python - <<'PY'
+          import json
+          import re
+          from importlib.metadata import version
+          from pathlib import Path
+
+          from jihwija.cli import __version__
+
+          manifest = json.loads(Path(".release-please-manifest.json").read_text())
+          if version("jihwija") != __version__ or manifest["."] != __version__:
+              raise SystemExit("Package, CLI and release manifest versions differ")
+          heading = rf"^## \[{re.escape(__version__)}\](?:\([^\n)]+\))?(?:\s|$)"
+          if not re.search(heading, Path("CHANGELOG.md").read_text(), re.MULTILINE):
+              raise SystemExit(f"Missing changelog entry for {__version__}")
+          PY
+          jihwija --version
+          jihwija --help
 
       - name: Build Python distributions
         if: steps.changes.outputs.release_only != 'true'

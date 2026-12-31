@@ -4,20 +4,18 @@ from __future__ import annotations
 import argparse
 import subprocess
 
-from lib.jihwija_common import (
-    INVENTORY_PATH,
-    JihwijaError,
-    kubectl,
-    require_root,
-    run_ansible_playbook,
-    run_plumbing,
-)
+from lib.jihwija_common import run_plumbing
+from jihwija.lib import paths
+from jihwija.lib.ansible.common import run_ansible_playbook
+from jihwija.lib.common import require_root
+from jihwija.lib.errors import JihwijaError
+from jihwija.lib.kubernetes.common import kubectl
 
 
 def main() -> None:
     argparse.ArgumentParser(description="Install or reconcile K3s with Ansible.").parse_args()
     require_root()
-    if not INVENTORY_PATH.exists():
+    if not paths.inventory_path().exists():
         raise SystemExit("ERROR: run `jihwija init INVENTORY` first.")
     try:
         run_ansible_playbook("setup-k3s.yml")

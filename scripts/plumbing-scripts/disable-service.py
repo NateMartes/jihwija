@@ -4,8 +4,12 @@ from __future__ import annotations
 import argparse
 import subprocess
 
-from lib.jihwija_common import JihwijaError, kubectl, require_root, run_plumbing
-from lib.service_management import CHART_NAMES, SERVICE_MANIFESTS, set_service_enabled
+from lib.jihwija_common import run_plumbing
+from jihwija.lib.kubernetes.common import kubectl
+from jihwija.lib.common import require_root
+from jihwija.lib.errors import JihwijaError
+from jihwija.lib.kubernetes.services import set_service_enabled
+from jihwija.lib.config import CHART_NAMES, SERVICE_MANIFESTS
 
 
 def main() -> None:

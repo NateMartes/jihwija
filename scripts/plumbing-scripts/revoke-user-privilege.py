@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
-from lib import directory
+from jihwija.lib.errors import JihwijaError
+from jihwija.lib.ldap.common import ldap_state_lock
 
 from lib.platform_common import require_root
 from lib.user_privileges import PRIVILEGES, revoke_privilege
@@ -23,7 +24,7 @@ def main():
     revoke(args)
 
 
-@directory.serialized
+@ldap_state_lock()
 def revoke(args):
     definition = revoke_privilege(args.username, args.privilege)
 
@@ -35,4 +36,7 @@ def revoke(args):
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except JihwijaError as exc:
+        raise SystemExit(f"ERROR: {exc}") from exc

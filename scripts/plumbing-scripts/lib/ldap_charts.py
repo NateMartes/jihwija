@@ -9,8 +9,9 @@ import time
 
 import yaml
 
-from . import directory
-from .jihwija_common import JihwijaError, kubectl_command
+from jihwija.lib.ldap.common import ldap_required_config, ldap_restricted_filter, ldap_state_read
+from jihwija.lib.kubernetes.common import kubectl_command
+from jihwija.lib.errors import JihwijaError
 
 NAMESPACE = "jihwija-system"
 SECRET = "jihwija-grafana-ldap"
@@ -56,10 +57,10 @@ def configure_values(service, values, config, users):
 
 
 def overlay(documents):
-    access = directory.read("access")
+    access = ldap_state_read("access")
     if not access:
         return
-    config = directory.required_config()
+    config = ldap_required_config()
     for document in documents:
         if document.get("kind") != "HelmChart":
             continue
@@ -76,7 +77,7 @@ def overlay(documents):
 def grafana_toml(config, users):
     # TOML basic strings share JSON's escaping rules for these single-line values.
     quote = json.dumps
-    search = f"(&{directory.restricted_filter(config, users)}({config['attribute']}=%s))"
+    search = f"(&{ldap_restricted_filter(config, users)}({config['attribute']}=%s))"
     tls = str(config["tls"]).lower()
     ca = "/etc/grafana/ldap-ca/ca.crt" if config["ca"] else ""
     return f"""[[servers]]
@@ -148,10 +149,10 @@ def apply_secret(service, config, users):
 
 def restore_secrets(services):
     """Service reinstallation can recreate the entire target namespace."""
-    access = directory.read("access")
+    access = ldap_state_read("access")
     if not access:
         return
-    config = directory.required_config()
+    config = ldap_required_config()
     for service in ("grafana", "harbor"):
         if service in services and service in access and (service == "grafana" or config["ca"]):
             apply_secret(service, config, access[service]["users"])

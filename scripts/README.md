@@ -1,14 +1,13 @@
 # Jihwija plumbing
 
-Every operation behind the `jihwija` command is also an executable script in
-`scripts/plumbing-scripts`. The CLI adds discoverable verb-first routing but
-does not hide or reimplement maintenance behavior.
+The Click commands live in `src/jihwija/commands/`. Run `sudo jihwija init INVENTORY`
+to initialize the cluster. The scripts below cover operations awaiting migration.
+Use the installed Jihwija Python environment to run them.
 
 ## Cluster plumbing
 
 | Script | Purpose |
 | --- | --- |
-| `init-cluster.py` | Normalize an Ansible inventory and configure cluster variables. |
 | `install-k3s.py` | Run the K3s setup playbook, enable GPU discovery, and show nodes. |
 | `uninstall-k3s.py` | Confirm and remove K3s from every inventory node. |
 | `add-node.py` | Validate, inventory, and provision a worker node. |

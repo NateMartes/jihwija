@@ -468,7 +468,7 @@ main() {
     controller env DEBIAN_FRONTEND=noninteractive /workspace/install.sh
 
     log "Initializing Jihwija without interactive prompts"
-    controller jihwija init "$INVENTORY" --no-ldap \
+    controller jihwija init "$INVENTORY" \
         --ansible-user ansible \
         --k3s-version v1.36.1+k3s1 \
         --lan-cidr 172.31.42.0/24 \
@@ -479,12 +479,10 @@ main() {
         --resolv-conf /etc/rancher/k3s/resolv.conf \
         --flannel-interface eth0 \
         --snapshotter native \
-        --no-dhcp-apply \
         --dhcp-interface "" \
         --dhcp-definition "" \
         --k3s-server test-controller \
         --service-node test-controller \
-        --no-desktop-nodes \
         --gateway-node test-controller \
         --gateway-lan-interface eth0 \
         --gateway-wan-interface eth0 \

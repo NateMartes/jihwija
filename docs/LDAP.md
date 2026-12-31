@@ -36,14 +36,14 @@ Kubernetes access as usual. Argo uses Kubernetes tokens.
 
 ## Initialize the directory connection
 
-Run `sudo jihwija init ansible/inventory.example.yml` and answer yes to LDAP,
-or pass `--ldap` directly. Deployment then activates LDAP for every enabled
+Run `sudo jihwija init ansible/inventory.example.yml --ldap` to configure LDAP.
+Deployment then activates LDAP for every enabled
 service that supports it, including Harbor, Rancher, Portainer and Grafana.
-Choose LDAPS, enter the directory details, and provide a PEM CA bundle if needed.
+Enter the directory details. Add `--ldaps` for verified TLS and provide a PEM CA bundle if needed.
 Jihwija tries anonymous search unless you supply a bind DN. If the directory
 denies anonymous searches or returns no users, interactive setup prompts for
-a read-only bind DN and hides the password. Without a terminal,
-Jihwija preserves the saved choice or defaults to off on a fresh installation.
+a read-only bind DN and hides the password. Omitting `--ldap` skips directory
+setup and preserves any saved LDAP configuration.
 
 For scripted setup with a read-only bind account, supply the normal inventory
 options plus the following flags.
@@ -65,9 +65,9 @@ read-only account when it first activates Harbor or Rancher. This account is
 separate from Rancher's directory administrator. For unattended deployment, pass
 `--ldap-bind-dn` and `--ldap-bind-password-file` to `deploy` when needed.
 
-LDAPS defaults to port 636. Omit the CA file to use system trust. Plain LDAP
-exposes credentials and requires `--no-ldaps --allow-plaintext-ldap` for automation.
-Its default port is 389. Override either port with `--ldap-port`.
+`--ldap` defaults to plaintext on port 389, which exposes credentials on the
+network. Add `--ldaps` for verified TLS on port 636. Omit the CA file to use
+system trust. Override either port with `--ldap-port`.
 
 The default login attribute is `uid` with `(objectClass=inetOrgPerson)` for
 OpenLDAP. Use `--ldap-type active-directory` for `sAMAccountName` and
@@ -78,8 +78,8 @@ the user base. Use exact lowercase usernames compatible with Linux accounts.
 Jihwija tests the bind and search before saving the settings. The directory
 configuration and CA copy live in `/opt/jihwija/scripts/state/.ldap-config.json`.
 The service allowlists live in `.ldap-access.json` in the same root-only
-directory. Protect this state across upgrades. Use `--no-ldap` to opt out
-before activation. Reinitialization refuses to replace an active directory.
+directory. Protect this state across upgrades. Reinitialization refuses to
+replace an active directory.
 
 ## Activate services
 

@@ -6,7 +6,10 @@ import getpass
 import sys
 from pathlib import Path
 
-from lib.jihwija_common import JihwijaError, parse_env, require_root, secure_value, write_env
+from jihwija.lib.io.stdin import secure_value
+from jihwija.lib.io.env import parse_env, write_env
+from jihwija.lib.common import require_root
+from jihwija.lib.errors import JihwijaError
 
 
 KEYS = (

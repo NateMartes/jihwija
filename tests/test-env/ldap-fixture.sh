@@ -7,15 +7,29 @@ trust=/trust
 work=/tmp/jihwija-ldap
 mkdir -p "$work"
 cd "$work"
+
+issue_certificates() {
+    if [[ ! -f ca.key ]]; then
+        openssl genrsa -out ca.key 2048
+    fi
+    if [[ ! -f server.csr ]]; then
+        openssl req -new -newkey rsa:2048 -nodes -subj /CN=ldap -keyout server.key -out server.csr
+    fi
+    openssl req -new -x509 -key ca.key -days 2 -subj /CN=Jihwija-test-CA \
+        -addext 'basicConstraints=critical,CA:TRUE' -out "$trust/ca.pem"
+    openssl x509 -req -in server.csr -CA "$trust/ca.pem" -CAkey ca.key -CAcreateserial \
+        -days 2 -out server.pem -extfile <(printf 'subjectAltName=DNS:ldap,IP:172.31.42.13\n')
+}
+
 if [[ -f slapd.conf && -f data/data.mdb ]]; then
+    if ! openssl x509 -in "$trust/ca.pem" -noout -checkend 0 || \
+       ! openssl x509 -in server.pem -noout -checkend 0; then
+        issue_certificates
+    fi
     exec slapd -f slapd.conf -h ldaps://0.0.0.0:636/ -d 0
 fi
 mkdir data
-openssl req -new -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=Jihwija-test-CA \
-    -addext 'basicConstraints=critical,CA:TRUE' -keyout ca.key -out "$trust/ca.pem"
-openssl req -new -newkey rsa:2048 -nodes -subj /CN=ldap -keyout server.key -out server.csr
-openssl x509 -req -in server.csr -CA "$trust/ca.pem" -CAkey ca.key -CAcreateserial \
-    -days 2 -out server.pem -extfile <(printf 'subjectAltName=DNS:ldap,IP:172.31.42.13\n')
+issue_certificates
 printf '%s' 'jihwija-test-reader' >"$trust/reader.password"
 printf '%s' 'jihwija-test-clusteroperator' >"$trust/clusteroperator.password"
 

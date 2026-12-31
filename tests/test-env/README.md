@@ -63,6 +63,29 @@ The service readiness timeout defaults to 45 minutes and can be changed with
 normal Ubuntu VM job rather than an `ubuntu-slim` or job-container runner; a
 larger or self-hosted runner is recommended for the complete service sequence.
 
+## Open an operator shell
+
+From the repository root, run:
+
+```bash
+./tests/test-env/create-jiwhija-with-containers
+```
+
+The script starts the three nodes, OpenLDAP, and the operator. It checks
+Ansible connectivity and an authenticated LDAPS bind before opening a Bash
+shell in `/workspace/tests/test-env` on the operator. The checkout is mounted
+read-only, and the operator can read the LDAP fixture credentials at `/test-ldap`.
+
+To test initialization from that shell, run:
+
+```bash
+source ./ldap-users.sh
+python3 -m jihwija.cli init inventory.yml --ansible-user ansible "${LDAP_TEST_OPTIONS[@]}"
+```
+
+The operator writes the generated configuration to `/tmp/jihwija` inside the
+container. Type `exit` to leave the shell and keep the containers running.
+
 ## Run an interactive playground
 
 To build the same three-node cluster, deploy every enabled service together,

@@ -5,7 +5,8 @@ import os
 import time
 from urllib.parse import quote
 
-from lib import directory, ldap_services, user_common
+from jihwija.lib.ldap.common import ldap_required_config
+from lib import ldap_services, user_common
 
 from lib.platform_common import (
     DEFAULT_RANCHER_HOST, current_username, normalize_url, rancher_headers,
@@ -51,7 +52,7 @@ def main():
     user = next((x for x in users.get("items", []) if x.get("username") == username), None)
     if args.ldap:
         identity = user_common.load_state(username)["ldap_identity"]
-        principal = ldap_services.principal(directory.required_config(), identity)
+        principal = ldap_services.principal(ldap_required_config(), identity)
         if user and principal not in user.get("principalIds", []):
             raise SystemExit("Existing Rancher account conflicts with the LDAP identity.")
         binding_identity = {"userPrincipalName": principal}

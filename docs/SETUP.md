@@ -21,7 +21,7 @@ Both approaches configure the identical underlying infrastructure: a native sing
 ## Prerequisites (Common to Both Options)
 
 ### 1. Hardware & OS
-- **OS:** Ubuntu Linux (Ubuntu 22.04, 24.04, or 26.04 LTS recommended) on all nodes.
+- **OS:** Ubuntu 22.04, 24.04, or 26.04 LTS is recommended. The DHCP and default gateway playbooks require Ubuntu on the nodes they configure.
 - **Architecture:** 
   - Turing Pi 2 board or heterogeneous network of RK1 / Jetson Orin / Raspberry Pi / x86 machines.
   - **Harbor Registry Requirement:** At least one node in your cluster **must be AMD64 (x86_64)** to run the Harbor registry stack. Harbor can store multi-architecture images (ARM64, AMD64, etc.), but its core backend services require AMD64.
@@ -71,9 +71,11 @@ Initialize your cluster settings from the sample inventory:
 sudo jihwija init ansible/inventory.example.yml
 ```
 
-Interactive setup asks about optional [LDAP service logins](LDAP.md) and the default SSH operator account. Use `--no-ldap` and `--ansible-user` to supply those choices on the command line.
+Use `--ldap` to configure [LDAP service logins](LDAP.md). The initializer prompts for the default SSH operator account unless you supply `--ansible-user`.
 
 For cluster settings, command-line options take precedence over the inventory, followed by existing group variables and built-in defaults. Set node roles and interface overrides in the inventory or pass options such as `--k3s-server`, `--service-node`, and `--node-flannel`. Run `jihwija init --help` for the full list.
+
+The initializer keeps hosts marked `is_desktop_node: true` in the inventory. Repeat `--desktop-node HOST` to add more desktop nodes.
 
 After network validation, the initializer prints the resolved configuration in one summary before the SSH checks. It omits passwords and certificate contents.
 
@@ -157,7 +159,7 @@ If your local computer cannot reach the cluster network directly, follow [docs/T
 
 ### 8. Manage Worker Nodes
 
-Add a worker node. Jihwija validates SSH, sudo, Ubuntu version, network addressing, and CPU architecture, updates the inventory, and immediately reconciles K3s:
+Add a worker node. Jihwija validates SSH, sudo, network addressing, and CPU architecture, updates the inventory, and immediately reconciles K3s:
 
 ```bash
 sudo jihwija add node worker-04 10.42.0.40
@@ -209,7 +211,9 @@ jihwija/
 ├── argo/                     # Argo Workflow Runner RBAC & examples
 ├── etc/                      # Environment variables and profile scripts
 ├── jihwija-services/         # Kustomize service manifests
-└── scripts/plumbing-scripts/ # Direct maintenance executables
+├── requirements.txt          # CLI runtime dependencies
+├── scripts/plumbing-scripts/ # Direct maintenance executables
+└── src/jihwija/              # Python CLI package
 ```
 
 ### 1. Configure the Ansible Inventory

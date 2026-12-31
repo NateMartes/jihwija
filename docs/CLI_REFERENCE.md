@@ -14,11 +14,15 @@ playbooks and Python plumbing scripts in this repository. Run `jihwija
 --help` to list commands, or `jihwija COMMAND --help` for the options accepted
 by a specific command.
 
+Place global options before the command. Use `-v` or `--verbose` for progress
+and `-d` or `--debug` for diagnostics. Both write to standard error. Use
+`-V` or `--version` to print the installed version.
+
 ## Cluster and Platform Commands
 
 | Action | Jihwija CLI Command | Native Manual Command |
 | :--- | :--- | :--- |
-| **Initialize Inventory** | `sudo jihwija init [FILE]` | Edit `ansible/inventory.yml` and `group_vars/all.yml`, or run `sudo ./scripts/plumbing-scripts/init-cluster.py [FILE]` |
+| **Initialize Inventory** | `sudo jihwija init INVENTORY` | See `jihwija init --help` for node, network and LDAP options. |
 | **Check Directory** | `sudo jihwija ldap check` | `sudo ./scripts/plumbing-scripts/ldap.py check` |
 | **Inspect LDAP Access** | `sudo jihwija ldap status` | `sudo ./scripts/plumbing-scripts/ldap.py status` |
 | **Activate or Reconcile LDAP** | `sudo jihwija ldap apply SERVICE` | `sudo ./scripts/plumbing-scripts/ldap.py apply SERVICE` |

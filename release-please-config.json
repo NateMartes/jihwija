@@ -21,7 +21,7 @@
       "component": "jihwija",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
-        "jihwija/__init__.py"
+        "src/jihwija/cli.py"
       ]
     }
   }

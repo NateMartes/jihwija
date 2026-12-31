@@ -7,8 +7,10 @@ from urllib.parse import urlencode
 
 import requests
 
-from . import directory, ldap_charts, platform_common
-from .jihwija_common import JihwijaError, validate_hostname
+from jihwija.lib.ldap.common import ldap_restricted_filter, ldap_service_config
+from . import ldap_charts, platform_common
+from jihwija.lib.config import validate_hostname
+from jihwija.lib.errors import JihwijaError
 
 API_CREDENTIALS = {
     "harbor": "HARBOR_ADMIN_PASSWORD",
@@ -60,7 +62,7 @@ def harbor_settings(config, users):
         "ldap_url": f"{scheme}://{config['host']}:{config['port']}",
         "ldap_base_dn": config["base"], "ldap_search_dn": config["bind"],
         "ldap_uid": config["attribute"], "ldap_scope": 2,
-        "ldap_filter": directory.restricted_filter(config, users),
+        "ldap_filter": ldap_restricted_filter(config, users),
         "ldap_verify_cert": config["tls"], "ldap_timeout": 10,
     }
 
@@ -139,7 +141,7 @@ def portainer_settings(config, users):
         "TLSConfig": {"TLS": config["tls"], "TLSSkipVerify": False},
         "SearchSettings": [{
             "BaseDN": config["base"], "UserNameAttribute": config["attribute"],
-            "Filter": directory.restricted_filter(config, users),
+            "Filter": ldap_restricted_filter(config, users),
         }],
     }
 
@@ -177,7 +179,7 @@ def rancher_settings(config, users):
         "userLoginAttribute": config["attribute"], "userSearchAttribute": config["attribute"],
         "userNameAttribute": "cn", "userSearchBase": config["base"],
         "userObjectClass": "user" if ad else "inetOrgPerson",
-        "userLoginFilter": directory.restricted_filter(config, users),
+        "userLoginFilter": ldap_restricted_filter(config, users),
         "userSearchFilter": config["filter"], "userMemberAttribute": "memberOf",
         "groupSearchBase": config["group"], "groupObjectClass": "group" if ad else "groupOfNames",
         "groupNameAttribute": "cn", "groupSearchAttribute": "cn",
@@ -224,7 +226,7 @@ def rancher_apply(config, users, activating, admin_password, administrator=None)
 
 def live(service, config, users):
     """Return the live mode and whether it enforces precisely the requested list."""
-    config = directory.service_config(service, config)
+    config = ldap_service_config(service, config)
     if service == "harbor":
         current = harbor_live()
         mode = current["auth_mode"]["value"]
@@ -261,7 +263,7 @@ def live(service, config, users):
 
 
 def apply(service, config, users, activating=False, admin_password=None, administrator=None):
-    config = directory.service_config(service, config)
+    config = ldap_service_config(service, config)
     if service == "harbor":
         harbor_apply(config, users, activating)
     elif service == "portainer":

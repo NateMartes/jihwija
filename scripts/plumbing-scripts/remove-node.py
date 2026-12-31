@@ -4,18 +4,14 @@ from __future__ import annotations
 import argparse
 import subprocess
 
-from lib.jihwija_common import (
-    INVENTORY_PATH,
-    JihwijaError,
-    inventory_hosts,
-    kubectl,
-    load_yaml,
-    prompt_bool,
-    remove_host,
-    require_root,
-    run_ansible_playbook,
-    write_yaml,
-)
+from jihwija.lib import paths
+from jihwija.lib.ansible.common import run_ansible_playbook
+from jihwija.lib.kubernetes.common import kubectl
+from jihwija.lib.ansible.inventory import inventory_hosts, remove_host
+from jihwija.lib.common import require_root
+from jihwija.lib.errors import JihwijaError
+from jihwija.lib.io.file import load_yaml, write_yaml
+from jihwija.lib.io.stdin import prompt_bool
 
 
 def main() -> None:
@@ -32,7 +28,7 @@ def main() -> None:
     args = parser.parse_args()
     require_root()
     try:
-        inventory = load_yaml(INVENTORY_PATH)
+        inventory = load_yaml(paths.inventory_path())
         hosts = inventory_hosts(inventory)
         variables = hosts.get(args.hostname)
         if variables is None:
@@ -78,7 +74,7 @@ def main() -> None:
         run_ansible_playbook("remove-k3s-node.yml", ["--limit", args.hostname])
         kubectl("delete", "node", args.hostname, "--ignore-not-found")
         remove_host(inventory, args.hostname)
-        backup = write_yaml(INVENTORY_PATH, inventory)
+        backup = write_yaml(paths.inventory_path(), inventory)
         print(f"Removed worker node {args.hostname}.")
         if backup:
             print(f"Previous inventory: {backup}")

@@ -6,7 +6,9 @@ import os
 import pwd
 from pathlib import Path
 
-from lib import directory, ldap_access
+from jihwija.lib.errors import JihwijaError
+from jihwija.lib.ldap.common import ldap_state_lock
+from lib import ldap_access
 from lib.user_common import (
     DEFAULT_ARGO_HOST, DEFAULT_HARBOR_HOST, DEFAULT_PORTAINER_HOST,
     DEFAULT_RANCHER_HOST,
@@ -144,7 +146,7 @@ def main():
     create_user(args, selected_services)
 
 
-@directory.serialized
+@ldap_state_lock()
 def create_user(args, selected_services):
     if "rancher" in selected_services:
         args.rancher_host = require_hostname(
@@ -399,4 +401,7 @@ def create_user(args, selected_services):
     )
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except JihwijaError as exc:
+        raise SystemExit(f"ERROR: {exc}") from exc

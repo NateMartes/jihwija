@@ -8,7 +8,8 @@ import time
 import requests
 
 from . import ldap_charts, platform_common
-from .jihwija_common import JihwijaError, validate_hostname
+from jihwija.lib.config import validate_hostname
+from jihwija.lib.errors import JihwijaError
 
 
 def request(service, method, path, *, body=None, headers=None, allowed=()):

@@ -6,7 +6,9 @@ import shutil
 from pathlib import Path
 import subprocess
 import time
-from lib import directory, ldap_access
+from jihwija.lib.errors import JihwijaError
+from jihwija.lib.ldap.common import ldap_state_lock
+from lib import ldap_access
 from lib.user_privileges import revoke_privilege
 
 from lib.user_common import (
@@ -69,7 +71,7 @@ def main():
     remove_user(args, username)
 
 
-@directory.serialized
+@ldap_state_lock()
 def remove_user(args, username):
     state = load_state(username)
 
@@ -451,4 +453,7 @@ def remove_user(args, username):
             print("Use --purge-data if you intend to delete user-owned local data.")
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except JihwijaError as exc:
+        raise SystemExit(f"ERROR: {exc}") from exc
